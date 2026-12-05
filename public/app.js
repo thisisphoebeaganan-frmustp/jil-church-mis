@@ -152,7 +152,7 @@ async function doForgotPassword(){
 async function doLogout(){
   await sb.auth.signOut();
   currentUser=null; userProfile=null;
-  lifegroups=[]; members=[]; attendance={}; people=[];
+  lifegroups=[]; members=[]; attendance={}; people=[]; wsRows=[]; indexWorship();
   showScreen('auth');
 }
 
@@ -977,6 +977,8 @@ function renderAdminHub(){
   }).join('');
 
   document.getElementById('page-container').innerHTML=`
+    ${fiscalHubHTML()}
+    <div class="fw-700" style="margin:16px 0 10px;color:var(--navy)">Life Group Records</div>
     <div class="stat-grid" style="margin-bottom:16px">
       <div class="stat-card"><div class="stat-label">Total Contacts</div><div class="stat-num">${total}</div><div class="stat-sub">Church-wide</div></div>
       <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">All 4 qualifications</div></div>
@@ -1160,7 +1162,8 @@ function closeModal(){
   document.getElementById('modal-overlay').classList.add('hidden');
 }
 
-function openAddMemberModal(lgId){
+function openAddMemberModal(lgId,manual){
+  if(!manual&&peopleAllowed()&&people.length&&lifegroups.length){openPickModal(lgId);return;}
   const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===lgId?'selected':''}>${esc(l.name)}</option>`).join('');
   openModal(`
     <h3>Add Member</h3>
@@ -1322,7 +1325,13 @@ async function updateMember(mid){
 async function deleteMember(mid){
   if(!confirm('Remove this member? Their attendance records will also be deleted.')) return;
   await sb.from('attendance').delete().eq('member_id',mid);
-  await sb.from('members').delete().eq('id',mid);
+  const gone=members.find(m=>m.id===mid);
+  const {error}=await sb.from('members').delete().eq('id',mid);
+  const person=!error&&people.find(p=>p.id===gone?.person_id);
+  if(person&&person.lifegroup_name===lifegroups.find(l=>l.id===gone.lifegroup_id)?.name){
+    const {error:e2}=await sb.from('people').update({lifegroup_name:null,leader:null}).eq('id',person.id);
+    if(!e2) Object.assign(person,{lifegroup_name:null,leader:null});
+  }
   members=members.filter(m=>m.id!==mid); delete attendance[mid];
   closeModal(); toast('Member removed');
   if(currentPage==='lifegroups') renderLifeGroups();

@@ -156,3 +156,9 @@ For 1 church with <50 leaders and <1000 members: **$0/month**
 
 Run `migrations/004_people.sql` after 003. People data is never stored in this repository.
 Only accounts at Admin level or higher can see or edit the lists. People are delisted, not deleted.
+
+### Sunday attendance
+Run `migrations/005_church_attendance.sql` after 004. 14 Sundays = Member, 4 or more = Attendee; counted from September 2026.
+
+### Life groups and the church database
+Run `migrations/006_link_members_people.sql`. Adding a life group member can pick people from the church lists.
