@@ -151,3 +151,8 @@ church-mis/
 - Claude API: Small usage for AI Coach (~$0.01 per conversation)
 
 For 1 church with <50 leaders and <1000 members: **$0/month**
+
+## Church database (JIL Barra and JIL Alubijid)
+
+Run `migrations/004_people.sql` after 003. People data is never stored in this repository.
+Only accounts at Admin level or higher can see or edit the lists. People are delisted, not deleted.

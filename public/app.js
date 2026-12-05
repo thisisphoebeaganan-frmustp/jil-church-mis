@@ -152,7 +152,7 @@ async function doForgotPassword(){
 async function doLogout(){
   await sb.auth.signOut();
   currentUser=null; userProfile=null;
-  lifegroups=[]; members=[]; attendance={};
+  lifegroups=[]; members=[]; attendance={}; people=[];
   showScreen('auth');
 }
 
@@ -238,6 +238,7 @@ function defaultTeachings(){
 // DATA LOADING
 // ══════════════════════════════════════════════════════════
 async function loadAllData(){
+  await loadPeople();
   const uid=currentUser.id;
   const isAdmin=isAdminLevel()||isSuperAdmin(); // level 2+ sees all groups
 
@@ -321,6 +322,10 @@ function updateSidebarUser(){
 // NAV BUILD
 // ══════════════════════════════════════════════════════════
 const NAV_ITEMS = [
+  {section:'Church Database', items:[
+    {id:'church-Barra',icon:'ti-building-church',label:'JIL Barra'},
+    {id:'church-Alubijid',icon:'ti-building-church',label:'JIL Alubijid'},
+  ]},
   {section:'My Ministry', items:[
     {id:'dashboard',icon:'ti-layout-dashboard',label:'Dashboard'},
     {id:'lifegroups',icon:'ti-users-group',label:'Life Groups'},
@@ -375,6 +380,7 @@ function closeDrawer(){
 // PAGE ROUTER
 // ══════════════════════════════════════════════════════════
 const PAGE_TITLES = {
+  'church-Barra':'JIL Barra', 'church-Alubijid':'JIL Alubijid',
   dashboard:'Dashboard', lifegroups:'Life Groups', members:'All Members',
   attendance:'Attendance', teachings:'Teaching Library', reminders:'Reminders',
   'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', settings:'Settings',
@@ -391,6 +397,8 @@ function showPage(id){
   const actions=document.getElementById('topbar-actions');
   if(actions) actions.innerHTML='';
   const pages={
+    'church-Barra': ()=>renderChurch('Barra'),
+    'church-Alubijid': ()=>renderChurch('Alubijid'),
     dashboard: renderDashboard,
     lifegroups: renderLifeGroups,
     members: renderMembers,
@@ -420,6 +428,7 @@ function renderDashboard(){
   const pending=members.filter(m=>m.follow_up_date&&new Date(m.follow_up_date)>=new Date().setHours(0,0,0,0)).length;
 
   document.getElementById('page-container').innerHTML=`
+    ${peopleSummaryHTML()}
     ${buildReminderBanner()}
     <div class="section-hdr"><span class="sec-title">Member Pipeline</span></div>
     ${buildPipeline(counts)}

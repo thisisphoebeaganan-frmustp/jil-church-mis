@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 // Bump this version whenever you deploy to bust the old cache
-const CACHE_NAME = 'jil-mis-v3';
+const CACHE_NAME = 'jil-mis-v4';
 
 // Only cache local files — CDN resources are handled by the browser's
 // own HTTP cache (CDNs set long-lived cache headers). Fetching CDN URLs
@@ -14,6 +14,8 @@ const STATIC_ASSETS = [
   '/app.js',
   '/rbac.js',
   '/stage.js',
+  '/people.js',
+  '/people-ui.js',
   '/config.js',
   '/manifest.json',
   '/icons/icon-192.png',
