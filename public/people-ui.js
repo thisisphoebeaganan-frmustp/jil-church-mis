@@ -15,6 +15,21 @@ async function loadPeople(){
   }
   people=rows;
   await loadWorship();
+  if(!wsError) await applyAttendanceStatuses();
+}
+
+// Save the new status of anyone whose Sundays have reached 4 or 14
+async function applyAttendanceStatuses(only){
+  const changed=[];
+  for(const p of only||people){
+    const status=!p.delisted_at&&People.promotion(p,wsCounts[p.id]||0);
+    if(!status) continue;
+    const {error}=await sb.from('people').update({status,status_from_attendance:true}).eq('id',p.id);
+    if(error){toast('Status not updated: '+error.message,4000);break;}
+    Object.assign(p,{status,status_from_attendance:true});
+    changed.push(p);
+  }
+  return changed;
 }
 
 async function loadWorship(){
@@ -47,13 +62,13 @@ const nameKey=p=>`${p.church}|${p.surname}|${p.name}`.toLowerCase().replace(/\s+
 
 function churchSummaryCard(church,link){
   const s=People.summary(churchPeople(church),new Date(),wsCounts);
-  const row=(label,r,bold)=>`<tr${bold?' class="total"':''}><th>${label}</th><td>${r.c1}</td><td>${r.c2}</td><td>${r.lg}</td><td>${r.ft}</td></tr>`;
+  const row=(label,r,bold)=>`<tr${bold?' class="total"':''}><th>${label}</th><td>${r.c1}</td><td>${r.c2}</td><td>${r.lg}</td><td>${r.ft}</td><td>${r.att}</td></tr>`;
   return `<div class="card church-card" style="margin-bottom:12px">
     <div class="card-header"><span class="card-title">JIL ${church.toUpperCase()}</span>
       ${link?`<button class="btn btn-outline btn-sm" onclick="showPage('church-${church}')">Open list</button>`:''}</div>
-    <table class="num-table"><thead><tr><th></th><th>Category 1</th><th>Category 2</th><th>LG Members</th><th>First Timer</th></tr></thead>
+    <table class="num-table"><thead><tr><th></th><th>Category 1</th><th>Category 2</th><th>LG Members</th><th>First Timer</th><th>Attendee</th></tr></thead>
     <tbody>${People.CATEGORIES.map(c=>row(c,s.rows[c])).join('')}${row('TOTAL MEMBERS',s.total,true)}</tbody></table>
-    ${s.other?`<p class="text-xs text-muted" style="margin-top:8px">${s.other} listed with a status or category that is not in these four numbers.</p>`:''}
+    ${s.other?`<p class="text-xs text-muted" style="margin-top:8px">${s.other} listed with a status or category that is not in these numbers.</p>`:''}
   </div>`;
 }
 
@@ -104,6 +119,8 @@ function renderSunday(church){
   if(!dates.length){body.innerHTML=`<p class="text-muted">Attendance starts on ${niceDate(People.FIRST_SUNDAY)}.</p>`;return;}
   if(!dates.includes(peopleView.date)) peopleView.date=dates[0];
   const date=peopleView.date, present=wsPresent[date]||new Set();
+  const month=People.personAverages(churchPeople(church),wsRows,date.slice(0,7));
+  const inMonth=Object.fromEntries(month.list.map(x=>[x.person.id,x]));
   const all=churchPeople(church);
   const shown=all.filter(p=>(!p.delisted_at&&WS_GROUPS[peopleView.group][1](p)));
   const groups=People.CATEGORIES.map(c=>{
@@ -112,7 +129,7 @@ function renderSunday(church){
     return `<div class="card ws-cat" style="margin-bottom:10px;padding:10px 14px">
       <div class="card-title" style="margin-bottom:4px">${c} · ${list.filter(p=>present.has(p.id)).length} of ${list.length} present</div>
       ${list.map(p=>`<label class="ws-row"><input type="checkbox" data-id="${p.id}" ${present.has(p.id)?'checked':''} onchange="toggleWorship('${church}',this)">
-        <span style="flex:1">${esc(fullName(p))}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
+        <span style="flex:1">${esc(fullName(p))}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays in total · this month ${inMonth[p.id]?.present||0}/${month.sundays}</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
     </div>`;
   }).join('');
   const total=all.filter(p=>present.has(p.id)).length;
@@ -133,7 +150,43 @@ async function toggleWorship(church,box){
   wsRows=wsRows.filter(r=>!(r.person_id===person_id&&r.service_date===service_date));
   if(on) wsRows.push({person_id,service_date});
   indexWorship();
+  const person=people.find(p=>p.id===person_id);
+  const [moved]=await applyAttendanceStatuses(person?[person]:[]);
+  if(moved) toast(`${fullName(moved)} is now ${moved.status}`,4000);
   if(currentPage==='church-'+church){const y=window.scrollY;renderChurch(church);window.scrollTo(0,y);}
+}
+
+// ── Admin Hub: monthly summary ──
+function monthSummaryHTML(){
+  const months=[...new Set(People.sundays().map(d=>d.slice(0,7)))].reverse();
+  if(!months.length) return '';
+  if(!months.includes(fyView.summaryMonth)) fyView.summaryMonth=months.find(m=>wsRows.some(r=>r.service_date.startsWith(m)))||months[0];
+  const month=fyView.summaryMonth;
+  const label=m=>new Date(m+'-01T00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  const tables=People.CHURCHES.map(church=>{
+    const s=People.monthSummary(churchPeople(church),wsRows,month);
+    const row=(name,r,cls='')=>`<tr class="${cls}"><th>${name}</th><td>${r.total}</td><td>${r.first}</td></tr>`;
+    return `<div class="fw-700" style="margin-top:12px">JIL ${church} <span class="text-xs text-muted">${s.sundays} Sunday${s.sundays===1?'':'s'} recorded</span></div>
+      <table class="num-table month-table"><thead><tr><th>Category</th><th>Total attendance</th><th>First timers</th></tr></thead>
+      <tbody>${People.CATEGORIES.map(c=>row(c,s.rows[c])).join('')}${row('TOTAL',s.total,'total')}</tbody></table>`;
+  }).join('');
+  const averages=People.CHURCHES.map(church=>{
+    const a=People.personAverages(churchPeople(church),wsRows,month);
+    const rows=a.list.sort((x,y)=>y.average-x.average||fullName(x.person).localeCompare(fullName(y.person))).map(x=>`<tr>
+      <th>${esc(fullName(x.person))}<span class="text-xs text-muted" style="display:block">${People.category(x.person)||''} · ${x.person.status}</span></th>
+      <td>${x.present} / ${a.sundays}</td><td><strong>${x.average.toFixed(2)}</strong></td><td>${Math.round(x.average*100)}%</td></tr>`).join('');
+    return `<details class="avg-list"><summary>JIL ${church}: average per person (${a.list.length})</summary>
+      ${rows?`<table class="num-table avg-table"><thead><tr><th>Name</th><th>Present</th><th>Average</th><th>%</th></tr></thead><tbody>${rows}</tbody></table>`:''}
+      <p class="text-xs text-muted">${a.none} people had no attendance this month.</p></details>`;
+  }).join('');
+  return `<div class="card" style="margin-bottom:12px">
+    <div class="card-title" style="margin-bottom:10px">Monthly Attendance Summary</div>
+    <select id="sum-month" onchange="fyView.summaryMonth=this.value;renderAdminHub()">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${label(m)}</option>`).join('')}</select>
+    ${tables}
+    ${averages}
+    <p class="text-xs text-muted" style="margin-top:8px">Average per person = Sundays present ÷ Sundays in the month so far.</p>
+    <p class="text-xs text-muted" style="margin-top:8px">Total attendance adds up every Sunday of the month, so one person present 4 Sundays counts as 4. First timers are the part of that total from people on their 1st to 3rd visit.</p>
+  </div>`;
 }
 
 // ── Admin Hub: fiscal year (September to August) ──
@@ -141,6 +194,7 @@ const fyView={year:null,church:'Barra',month:null};
 function fiscalHubHTML(){
   if(!peopleAllowed()) return '';
   const dates=People.sundays();
+  const summaryCard=wsError?'':monthSummaryHTML();
   const now=new Date(), current=now.getFullYear()-(now.getMonth()>=8?0:1);
   const years=[]; for(let y=2026;y<=Math.max(2026,current);y++) years.push(y);
   fyView.year??=years.at(-1);
@@ -161,7 +215,7 @@ function fiscalHubHTML(){
     <span style="flex:1">${niceDate(d)}<span class="text-xs text-muted" style="display:block">${here(d).length?here(d).length+' present':'Not recorded yet'}</span></span>
     <button class="btn btn-outline btn-sm" onclick="editSunday('${d}')">Edit</button></div>`).join('');
   const active=members.filter(p=>!p.delisted_at), count=s=>active.filter(p=>standingOf(p)===s).length;
-  return `<div class="card" style="margin-bottom:12px">
+  return summaryCard+`<div class="card" style="margin-bottom:12px">
     <div class="card-title" style="margin-bottom:10px">Worship Service · Fiscal Year (Sep–Aug)</div>
     <div class="form-grid-2" style="margin-bottom:10px">
       <select id="fy-year" onchange="fyView.year=+this.value;fyView.month=null;renderAdminHub()">${years.map(y=>`<option value="${y}" ${y===fyView.year?'selected':''}>FY ${y}–${y+1}</option>`).join('')}</select>

@@ -162,3 +162,5 @@ Run `migrations/005_church_attendance.sql` after 004. 14 Sundays = Member, 4 or 
 
 ### Life groups and the church database
 Run `migrations/006_link_members_people.sql`. Adding a life group member can pick people from the church lists.
+
+Run `migrations/007_status_from_attendance.sql`. Statuses move up automatically at 4 and 14 Sundays.
