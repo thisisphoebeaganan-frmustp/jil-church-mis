@@ -301,8 +301,7 @@ function defaultTeachings(){
 // DATA LOADING
 // ══════════════════════════════════════════════════════════
 async function loadAllData(){
-  await loadPeople();
-  await loadLeaders();
+  await Promise.all([loadPeople(),loadLeaders()]);
   const uid=currentUser.id;
   const isAdmin=isAdminLevel()||isSuperAdmin(); // level 2+ sees all groups
 
@@ -366,6 +365,7 @@ function launchApp(){
   showScreen('app');
   updateSidebarUser();
   buildNav();
+  updateTopbar();
   // After a refresh, stay on the page you were on
   const last=location.hash.slice(1);
   showPage(PAGE_TITLES[last]?last:'dashboard');
@@ -500,19 +500,13 @@ function showPage(id,fromHistory){
 // ══════════════════════════════════════════════════════════
 // DASHBOARD
 // ══════════════════════════════════════════════════════════
-function renderDashboard(){
-  const actions=document.getElementById('topbar-actions');
-  if(actions) actions.innerHTML=`
-    <button class="btn btn-gold btn-sm" onclick="openAddMemberModal()"><i class="ti ti-plus"></i> Add Member</button>
-    <button class="btn btn-outline btn-sm" onclick="openLogBSModal()"><i class="ti ti-book-2"></i> Log Study</button>`;
-
+function renderMinistry(target){
   const counts=getPipelineCounts();
   const total=members.length;
   const bsMonth=bibleStudyLog.filter(b=>new Date(b.date).getMonth()===new Date().getMonth()).length;
   const pending=members.filter(m=>m.follow_up_date&&new Date(m.follow_up_date)>=new Date().setHours(0,0,0,0)).length;
 
-  document.getElementById('page-container').innerHTML=`
-    ${peopleSummaryHTML()}
+  target.innerHTML=`
     ${buildReminderBanner()}
     <div class="section-hdr"><span class="sec-title">Member Pipeline</span></div>
     ${buildPipeline(counts)}
@@ -831,11 +825,12 @@ async function toggleAtt(memberId, lgId, year, month, week){
   attendance[memberId][lgId][year][month][week]=next;
 
   // Upsert to Supabase
-  await sb.from('attendance').upsert({
+  const {error}=await sb.from('attendance').upsert({
     member_id:memberId, lifegroup_id:lgId,
     year:parseInt(year), month:parseInt(month), week,
     present:next
   },{onConflict:'member_id,lifegroup_id,year,month,week'});
+  if(error){attendance[memberId][lgId][year][month][week]=prev;toast('Not saved. Check your connection and tap again.',4000);}
   await syncReachedMembers();
 
   // Refresh current page
@@ -1061,10 +1056,15 @@ function renderAdminHub(){
     </tr>`;
   }).join('');
 
-  document.getElementById('page-container').innerHTML=`
-    <button class="btn btn-primary btn-block" style="margin-bottom:12px" onclick="showPage('leaders')"><i class="ti ti-users"></i> Life Group Leaders by church</button>
-    ${fiscalHubHTML()}
-    <div class="fw-700" style="margin:16px 0 10px;color:var(--navy)">Life Group Records</div>
+  const hubTab=peopleAllowed()?view.hub:'groups';
+  const head=pageHead('Admin Hub',peopleAllowed()?'Fiscal year, monthly totals and life group records.':'Your life group records.')
+    +(peopleAllowed()?tabs([['year','Fiscal year'],['month','Monthly summary'],['groups','Life groups']],hubTab,'pickHub'):'')+'<div class="mt-12"></div>';
+  if(hubTab!=='groups'){
+    document.getElementById('page-container').innerHTML=head+(hubTab==='year'?fiscalHubHTML():wsError?`<p class="text-muted">Could not load Sunday attendance: ${esc(wsError)}</p>`:monthSummaryHTML());
+    return;
+  }
+  document.getElementById('page-container').innerHTML=head+`
+    ${peopleAllowed()?`<button class="btn btn-primary btn-block" style="margin-bottom:12px" onclick="showPage('leaders')"><i class="ti ti-users"></i> Life Group Leaders by church</button>`:''}
     <div class="stat-grid" style="margin-bottom:16px">
       <div class="stat-card"><div class="stat-label">Total Contacts</div><div class="stat-num">${total}</div><div class="stat-sub">Church-wide</div></div>
       <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">14 weeks, or on church list</div></div>
@@ -1186,6 +1186,7 @@ function renderSettings(){
         <div class="form-row"><label>Ministry</label><input id="s-ministry" value="${esc(u.ministry||'')}"></div>
         <div class="form-row"><label>Category</label><input id="s-cat" value="${esc(u.category||'')}"></div>
       </div>
+      ${profileFields(u)}
       <button class="btn btn-primary" onclick="saveSettings()">Save Changes</button>
     </div>
     <div class="card">
@@ -1215,11 +1216,13 @@ async function saveSettings(){
     role:document.getElementById('s-role').value,
     ministry:document.getElementById('s-ministry').value,
     category:document.getElementById('s-cat').value,
+    ...profileValues(),
   };
   const {error}=await sb.from('profiles').update(updates).eq('id',currentUser.id);
   if(error){toast('Error: '+error.message);return;}
   Object.assign(userProfile,updates);
-  updateSidebarUser(); toast('Settings saved ✓');
+  Object.assign(leaders.find(l=>l.id===currentUser.id)||{},updates);
+  updateSidebarUser(); updateTopbar(); toast('Settings saved ✓');
 }
 function exportFullData(){
   const data=JSON.stringify({userProfile,lifegroups,members,attendance,teachings,reminders,bibleStudyLog},null,2);

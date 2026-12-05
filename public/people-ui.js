@@ -194,7 +194,6 @@ const fyView={year:null,church:'Barra',month:null};
 function fiscalHubHTML(){
   if(!peopleAllowed()) return '';
   const dates=People.sundays();
-  const summaryCard=wsError?'':monthSummaryHTML();
   const now=new Date(), current=now.getFullYear()-(now.getMonth()>=8?0:1);
   const years=[]; for(let y=2026;y<=Math.max(2026,current);y++) years.push(y);
   fyView.year??=years.at(-1);
@@ -215,7 +214,7 @@ function fiscalHubHTML(){
     <span style="flex:1">${niceDate(d)}<span class="text-xs text-muted" style="display:block">${here(d).length?here(d).length+' present':'Not recorded yet'}</span></span>
     <button class="btn btn-outline btn-sm" onclick="editSunday('${d}')">Edit</button></div>`).join('');
   const active=members.filter(p=>!p.delisted_at), count=s=>active.filter(p=>standingOf(p)===s).length;
-  return summaryCard+`<div class="card" style="margin-bottom:12px">
+  return `<div class="card" style="margin-bottom:12px">
     <div class="card-title" style="margin-bottom:10px">Worship Service · Fiscal Year (Sep–Aug)</div>
     <div class="form-grid-2" style="margin-bottom:10px">
       <select id="fy-year" onchange="fyView.year=+this.value;fyView.month=null;renderAdminHub()">${years.map(y=>`<option value="${y}" ${y===fyView.year?'selected':''}>FY ${y}–${y+1}</option>`).join('')}</select>
@@ -392,7 +391,7 @@ let leaders = [], leadersError = '';
 async function loadLeaders(){
   leaders=[]; leadersError='';
   if(!peopleAllowed()) return;
-  const {data,error}=await sb.from('profiles').select('id,name,church').order('name');
+  const {data,error}=await sb.from('profiles').select('*').order('name');
   if(error) leadersError=error.message; else leaders=[].concat(data||[]);
 }
 const leaderName=id=>leaders.find(l=>l.id===id)?.name||'Unknown leader';
@@ -440,17 +439,18 @@ function leaderListHTML(){
       ${list.map(l=>{
         const groups=lifegroups.filter(g=>g.leader_id===l.id);
         const own=members.filter(m=>groups.some(g=>g.id===m.lifegroup_id));
-        return `<div class="leader-row" role="button" style="cursor:pointer" onclick="openLeader('${l.id}')"><div class="fw-700">${esc(l.name)}</div>
+        return `<div class="leader-row list-row" role="button" onclick="openLeader('${l.id}')">${face(l,44)}<div class="grow"><div class="fw-700">${esc(l.name)}</div>
           <div class="text-xs text-muted">${groups.length} life group${groups.length===1?'':'s'} · ${own.length} member${own.length===1?'':'s'}</div>
-          <div class="text-xs">${statusTally(own)}</div></div>`;
+          <div class="text-xs">${statusTally(own)}</div></div></div>`;
       }).join('')}</div>`;
   }).join('');
   return `<div class="chip-row">${chips}</div>${sections}<p class="text-xs text-muted">Leaders appear after they create an account and fill in their profile.</p>`;
 }
 function leaderHTML(l){
   const groups=lifegroups.filter(g=>g.leader_id===l.id);
-  return `<div class="card"><div class="card-title">${esc(l.name)}</div>
-    <div class="text-xs text-muted" style="margin-bottom:8px">${esc(l.church||'Church not set')}</div>
+  return `<div class="card"><div style="display:flex;gap:12px;align-items:center">${face(l,64)}<div><div class="card-title">${esc(l.name)}</div>
+    <div class="text-xs text-muted">${esc(l.church||'Church not set')}</div></div></div>${contactHTML(l)}
+    ${canEditLeader(l.id)?`<button class="btn btn-outline btn-sm" style="margin-bottom:8px" onclick="editLeader('${l.id}')">Edit photo and contact</button>`:''}
     ${groups.map(g=>{
       const list=members.filter(m=>m.lifegroup_id===g.id);
       return `<div class="leader-row group-row" role="button" style="cursor:pointer" onclick="openLeader('${l.id}','${g.id}')"><div class="fw-600">${esc(g.name)}</div>
