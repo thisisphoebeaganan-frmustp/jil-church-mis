@@ -114,6 +114,22 @@ function switchAuth(tab, el) {
   document.getElementById('auth-signup').classList.toggle('hidden', tab!=='signup');
 }
 
+// Spinner on a button while its action runs; also stops double taps
+async function withSpinner(button,label,action,errorId){
+  if(button.disabled) return;
+  const original=button.innerHTML;
+  button.disabled=true;
+  button.innerHTML=`<span class="spinner" aria-hidden="true"></span> ${label}`;
+  try{ await action(); }
+  catch(e){
+    const message='Something went wrong. Check your internet connection and try again.';
+    const box=errorId&&document.getElementById(errorId);
+    if(box){box.textContent=message;box.style.display='block';} else toast(message,4000);
+    console.error(e);
+  }
+  finally{ button.disabled=false; button.innerHTML=original; }
+}
+
 async function doLogin(){
   const email=document.getElementById('login-email').value.trim();
   const pass=document.getElementById('login-password').value;

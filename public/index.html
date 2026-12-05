@@ -263,6 +263,9 @@ table.data-table tr:hover td{background:#fafaf8}
 .ws-row input{width:22px;height:22px;flex-shrink:0}
 .pick-scroll{max-height:38vh;overflow-y:auto;margin-top:4px}
 .avg-list{margin-top:12px}.avg-list summary{cursor:pointer;font-weight:700;color:var(--navy);padding:6px 0}.avg-table tbody th{width:52%}
+.spinner{width:15px;height:15px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn:disabled{opacity:.8;cursor:default}
 .fy-table{font-size:12px}.fy-table th,.fy-table td{padding:6px 0}.fy-table thead th{font-size:9px}.fy-table tbody th{width:19%;font-size:11px}
 </style>
 </head>
@@ -289,7 +292,7 @@ table.data-table tr:hover td{background:#fafaf8}
       <div class="form-row"><label>Email</label><input id="login-email" type="email" placeholder="your@email.com" autocomplete="email"></div>
       <div class="form-row"><label>Password</label><input id="login-password" type="password" placeholder="Password" autocomplete="current-password"></div>
       <div id="login-error" class="text-sm" style="color:var(--coral);margin-bottom:10px;display:none"></div>
-      <button class="btn btn-primary btn-block" onclick="doLogin()">Sign In</button>
+      <button class="btn btn-primary btn-block" onclick="withSpinner(this,'Signing in…',doLogin,'login-error')">Sign In</button>
       <p style="text-align:center;font-size:12px;color:var(--muted);margin-top:12px">
         <span style="cursor:pointer;color:var(--blue);text-decoration:underline" onclick="doForgotPassword()">Forgot password?</span>
       </p>
@@ -300,7 +303,7 @@ table.data-table tr:hover td{background:#fafaf8}
       <div class="form-row"><label>Email</label><input id="signup-email" type="email" placeholder="your@email.com" autocomplete="email"></div>
       <div class="form-row"><label>Password (min 6 chars)</label><input id="signup-password" type="password" placeholder="Create password" autocomplete="new-password"></div>
       <div id="signup-error" class="text-sm" style="color:var(--coral);margin-bottom:10px;display:none"></div>
-      <button class="btn btn-primary btn-block" onclick="doSignup()">Create Account</button>
+      <button class="btn btn-primary btn-block" onclick="withSpinner(this,'Creating account…',doSignup,'signup-error')">Create Account</button>
     </div>
 
     <p style="text-align:center;font-size:11px;color:var(--hint);margin-top:16px">
@@ -365,7 +368,7 @@ table.data-table tr:hover td{background:#fafaf8}
       <div class="form-row"><label>Location / Venue</label><input id="ob-lgloc" placeholder="Address or landmark"></div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-outline" style="flex:1" onclick="obStep(2)">← Back</button>
-        <button class="btn btn-gold" style="flex:2" onclick="finishOnboard()">Start My MIS ✓</button>
+        <button class="btn btn-gold" style="flex:2" onclick="withSpinner(this,'Setting up…',finishOnboard)">Start My MIS ✓</button>
       </div>
     </div>
   </div>
