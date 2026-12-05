@@ -1,5 +1,5 @@
-window.SUPABASE_URL = 'https://zeaozwjhxhbigxiuunor.supabase.co';
-window.SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InplYW96d2poeGhiaWd4aXV1bm9yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA4OTEyNzEsImV4cCI6MjA5NjQ2NzI3MX0.dotCEpsodioakY94S65YGYxWK7F3l5p-PPfw0LEuwoM';
+window.SUPABASE_URL = 'https://gyqafcgmxattxzirjkrk.supabase.co';
+window.SUPABASE_ANON_KEY = 'sb_publishable_8fdTzIL_R-jCE4MXHZsDFA_6SnlsGaL';
 
 // App config
 window.APP_CONFIG = {
