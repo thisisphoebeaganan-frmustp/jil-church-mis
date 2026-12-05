@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 // Bump this version whenever you deploy to bust the old cache
-const CACHE_NAME = 'jil-mis-v8';
+const CACHE_NAME = 'jil-mis-v9';
 
 // Only cache local files — CDN resources are handled by the browser's
 // own HTTP cache (CDNs set long-lived cache headers). Fetching CDN URLs

@@ -45,13 +45,10 @@ function attendedWeeks(memberId){
           if(byLg[lgId][y][m][w]) out.push({lg:lgId,y:+y,m:+m,w});
   return out;
 }
-// Weeks a life group met = weeks where at least one person was marked present
 function stageInfo(memberId){
   const m=members.find(x=>x.id===memberId)||{};
-  const attended=attendedWeeks(memberId);
-  const groups=new Set([m.lifegroup_id,...attended.map(a=>a.lg)]);
-  const held=Object.keys(attendance).flatMap(attendedWeeks).filter(a=>groups.has(a.lg));
-  return Stage.evaluate({attended,held,accepted_christ:m.accepted_christ,water_baptized:m.water_baptized});
+  const person=m.person_id&&people.find(p=>p.id===m.person_id);
+  return Stage.evaluate({attended:attendedWeeks(memberId),alreadyMember:!!person&&standingOf(person)==='Member'});
 }
 function calcStatus(memberId){ return stageInfo(memberId).status; }
 function getTotalAtt(memberId) {
@@ -64,9 +61,9 @@ function getTotalAtt(memberId) {
           if (mAtt[lgId][yr][mo][wk]) n++;
   return n;
 }
-function statusLabel(s){ return {invite:'Invite',firsttimer:'First Timer',attendee:'Attendee',member:'Member'}[s]||s; }
+function statusLabel(s){ return {firsttimer:'First Timer',attendee:'Attendee',member:'Member'}[s]||s; }
 function statusBadge(s){
-  const cls={invite:'b-invite',firsttimer:'b-firsttimer',attendee:'b-attendee',member:'b-member'};
+  const cls={firsttimer:'b-firsttimer',attendee:'b-attendee',member:'b-member'};
   return `<span class="badge ${cls[s]}">${statusLabel(s)}</span>`;
 }
 function serviceBadge(m){
@@ -557,14 +554,13 @@ async function markWSInvited(mid){
 }
 
 function getPipelineCounts(){
-  const c={invite:0,firsttimer:0,attendee:0,member:0};
+  const c={firsttimer:0,attendee:0,member:0};
   members.forEach(m=>{const s=calcStatus(m.id);c[s]++;});
   return c;
 }
 
 function buildPipeline(counts){
   return `<div class="pipeline" style="margin-bottom:16px">
-    <div class="pip-stage"><div class="pip-num">${counts.invite}</div><div class="pip-label">Invites</div></div>
     <div class="pip-stage"><div class="pip-num">${counts.firsttimer}</div><div class="pip-label">First Timers</div></div>
     <div class="pip-stage"><div class="pip-num">${counts.attendee}</div><div class="pip-label">Attendees</div></div>
     <div class="pip-stage"><div class="pip-num" style="color:var(--sage)">${counts.member}</div><div class="pip-label">Members</div></div>
@@ -731,7 +727,7 @@ function renderAttTable(){
   container.innerHTML=`<div class="table-wrap"><table class="data-table">
     <thead><tr><th>Member</th><th>Group</th><th>Status</th>
       ${Array.from({length:wks},(_,i)=>`<th style="text-align:center">Wk ${i+1}</th>`).join('')}
-      <th>6-mo weeks</th><th>Type</th>
+      <th>Weeks</th><th>Type</th>
     </tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
@@ -770,7 +766,6 @@ function renderMembers(){
     <div class="search-wrap"><i class="ti ti-search"></i><input type="text" id="mem-search" placeholder="Search members..." oninput="refreshMembersTable()"></div>
     <div class="tab-row">
       <div class="tab active" onclick="setMemTab('all',this)">All</div>
-      <div class="tab" onclick="setMemTab('invite',this)">Invites</div>
       <div class="tab" onclick="setMemTab('firsttimer',this)">First Timers</div>
       <div class="tab" onclick="setMemTab('attendee',this)">Attendees</div>
       <div class="tab" onclick="setMemTab('member',this)">Members</div>
@@ -929,7 +924,7 @@ async function askAI(){
   const convo=document.getElementById('ai-convo');
   const counts=getPipelineCounts();
   const ctx=`${members.length} members across ${lifegroups.length} life groups.
-Pipeline: Invites: ${counts.invite}, First Timers: ${counts.firsttimer}, Attendees: ${counts.attendee}, Members: ${counts.member}.
+Pipeline: First Timers: ${counts.firsttimer}, Attendees: ${counts.attendee}, Members: ${counts.member}.
 Life groups: ${lifegroups.map(l=>l.name).join(', ')}.
 Leader category: ${userProfile?.category||'not set'}. Ministry: ${userProfile?.ministry||'not set'}.`;
   convo.innerHTML+=`<div class="ai-msg user">${esc(q)}</div>
@@ -966,12 +961,12 @@ function renderAdminHub(){
 
   const lgRows=lifegroups.map(lg=>{
     const mems=members.filter(m=>m.lifegroup_id===lg.id);
-    const s={invite:0,firsttimer:0,attendee:0,member:0};
+    const s={firsttimer:0,attendee:0,member:0};
     mems.forEach(m=>{const st=calcStatus(m.id);s[st]++;});
     return `<tr>
       <td><strong>${esc(lg.name)}</strong><br><span class="text-xs" style="color:var(--muted)">${esc(lg.day)} · ${esc(lg.time)}</span></td>
       <td>${mems.length}</td>
-      <td>${s.invite}</td><td>${s.firsttimer}</td><td>${s.attendee}</td>
+      <td>${s.firsttimer}</td><td>${s.attendee}</td>
       <td><strong style="color:var(--sage)">${s.member}</strong></td>
     </tr>`;
   }).join('');
@@ -981,8 +976,8 @@ function renderAdminHub(){
     <div class="fw-700" style="margin:16px 0 10px;color:var(--navy)">Life Group Records</div>
     <div class="stat-grid" style="margin-bottom:16px">
       <div class="stat-card"><div class="stat-label">Total Contacts</div><div class="stat-num">${total}</div><div class="stat-sub">Church-wide</div></div>
-      <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">All 4 qualifications</div></div>
-      <div class="stat-card"><div class="stat-label">Conversion Rate</div><div class="stat-num">${cvRate}%</div><div class="stat-sub">Invite → Member</div></div>
+      <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">14 weeks, or on church list</div></div>
+      <div class="stat-card"><div class="stat-label">Conversion Rate</div><div class="stat-num">${cvRate}%</div><div class="stat-sub">Of all contacts</div></div>
       <div class="stat-card"><div class="stat-label">Bible Studies</div><div class="stat-num">${bibleStudyLog.length}</div><div class="stat-sub">All time</div></div>
     </div>
     <div style="margin-bottom:10px;font-weight:700;font-size:14px;color:var(--navy)">Church-Wide Pipeline</div>
@@ -990,8 +985,8 @@ function renderAdminHub(){
     <div class="card" style="margin-bottom:12px">
       <div class="card-header"><div class="card-title">Life Group Performance</div></div>
       <div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Life Group</th><th>Total</th><th>Invites</th><th>1st Timers</th><th>Attendees</th><th>Members</th></tr></thead>
-        <tbody>${lgRows||'<tr><td colspan="6" class="text-muted" style="padding:16px">No life groups yet.</td></tr>'}</tbody>
+        <thead><tr><th>Life Group</th><th>Total</th><th>1st Timers</th><th>Attendees</th><th>Members</th></tr></thead>
+        <tbody>${lgRows||'<tr><td colspan="5" class="text-muted" style="padding:16px">No life groups yet.</td></tr>'}</tbody>
       </table></div>
     </div>
     <div class="card">
@@ -1060,7 +1055,7 @@ function exportReport(){
     ['Leader',userProfile?.name||''],
     ['Church',userProfile?.church||''],
     [''],['=== PIPELINE ==='],
-    ['Invites',counts.invite],['First Timers',counts.firsttimer],
+    ['First Timers',counts.firsttimer],
     ['Attendees',counts.attendee],['Members',counts.member],
     [''],['=== LIFE GROUPS ==='],
     ['Group','Day','Time','Location','Total Members','Members']
@@ -1175,7 +1170,7 @@ function openAddMemberModal(lgId,manual){
       <div class="form-row"><label>Birthdate</label><input id="am-bdate" type="date" oninput="suggestCategory(this.value,'am-cat')"></div>
       <div class="form-row"><label>Life Group *</label><select id="am-lg">${lgOpts}</select></div>
     </div>
-    <div class="form-row"><label>Membership qualifications</label>
+    <div class="form-row"><label>Records (these do not change the status)</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-christ"  style="width:16px;height:16px"> Accepted Christ</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-baptized"  style="width:16px;height:16px"> Water baptized</label>
     </div>
@@ -1247,8 +1242,8 @@ function openMemberDetail(mid){
       <div class="form-row"><label>Birthdate</label><input id="ed-bdate" type="date" value="${esc(m.birthdate||'')}" oninput="suggestCategory(this.value,'ed-cat')"></div>
       <div class="form-row"><label>Life Group</label><select id="ed-lg">${lgOpts}</select></div>
     </div>
-    <div class="text-xs" style="color:var(--muted);margin-bottom:10px">Last 6 months: ${info.weeks} weeks attended (14 needed), ${info.rate}% attendance (60% needed).${info.missing.length?' Still needed: '+info.missing.join(', ')+'.':' All qualifications met.'}</div>
-    <div class="form-row"><label>Membership qualifications</label>
+    <div class="text-xs" style="color:var(--muted);margin-bottom:10px">${info.weeks} weeks attended since September 2026. 14 = Member, 4 or more = Attendee, fewer = First Timer.${info.alreadyMember?' Already a member on the church list.':''}</div>
+    <div class="form-row"><label>Records (these do not change the status)</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="ed-christ" ${m.accepted_christ?'checked':''} style="width:16px;height:16px"> Accepted Christ</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="ed-baptized" ${m.water_baptized?'checked':''} style="width:16px;height:16px"> Water baptized</label>
     </div>

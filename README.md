@@ -152,6 +152,9 @@ church-mis/
 
 For 1 church with <50 leaders and <1000 members: **$0/month**
 
+## Status rule
+14 or more attended weeks since September 2026 = Member, 4 to 13 = Attendee, fewer = First Timer. Used by life groups and the church lists. This replaces any earlier four-qualification description.
+
 ## Church database (JIL Barra and JIL Alubijid)
 
 Run `migrations/004_people.sql` after 003. People data is never stored in this repository.
