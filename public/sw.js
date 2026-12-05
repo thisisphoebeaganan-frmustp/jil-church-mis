@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 // Bump this version whenever you deploy to bust the old cache
-const CACHE_NAME = 'jil-mis-v2';
+const CACHE_NAME = 'jil-mis-v3';
 
 // Only cache local files — CDN resources are handled by the browser's
 // own HTTP cache (CDNs set long-lived cache headers). Fetching CDN URLs
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
   '/index.html',
   '/app.js',
   '/rbac.js',
+  '/stage.js',
   '/config.js',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -49,7 +50,7 @@ self.addEventListener('activate', event => {
   );
 });
 
-// ── FETCH: cache-first for local assets, passthrough for external ──
+// ── FETCH: network-first so updates arrive; cache is the offline fallback ──
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
@@ -60,15 +61,6 @@ self.addEventListener('fetch', event => {
   // Let external origins bypass the SW entirely
   if (PASSTHROUGH_ORIGINS.some(origin => url.hostname.includes(origin))) return;
 
-  // Cache-first for local static assets
-  if (STATIC_ASSETS.includes(url.pathname) || url.pathname.startsWith('/icons/')) {
-    event.respondWith(
-      caches.match(request).then(cached => cached || fetch(request))
-    );
-    return;
-  }
-
-  // Network-first for anything else (future dynamic routes, etc.)
   event.respondWith(
     fetch(request)
       .then(response => {
