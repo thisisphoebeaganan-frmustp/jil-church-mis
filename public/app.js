@@ -50,7 +50,57 @@ function stageInfo(memberId){
   const person=m.person_id&&people.find(p=>p.id===m.person_id);
   return Stage.evaluate({attended:attendedWeeks(memberId),alreadyMember:!!person&&standingOf(person)==='Member'});
 }
-function calcStatus(memberId){ return stageInfo(memberId).status; }
+// A status chosen by the leader wins; otherwise the attendance formula applies
+function calcStatus(memberId){ return members.find(x=>x.id===memberId)?.status_override||stageInfo(memberId).status; }
+function statusSelect(m){
+  const opts=['member','attendee','firsttimer'].map(s=>`<option value="${s}" ${m.status_override===s?'selected':''}>${statusLabel(s)}</option>`).join('');
+  return `<select class="status-select" aria-label="Status of ${esc(m.name)}" onchange="setStatus('${m.id}',this.value)"><option value="">Auto: ${statusLabel(stageInfo(m.id).status)}</option>${opts}</select>`;
+}
+async function setStatus(mid,value,church){
+  const m=members.find(x=>x.id===mid); if(!m) return;
+  // A new Member goes into a church list, so we need to know which church
+  if(value==='member'&&!church&&!m.church&&!m.person_id){rerender();askChurch(mid,value);return;}
+  const updates={status_override:value||null};
+  if(church) updates.church=church;
+  const {error}=await sb.from('members').update(updates).eq('id',mid);
+  if(error) alert('Could not save the status: '+error.message);
+  else { Object.assign(m,updates); if(value==='member'){await refreshChurchLists();toast(`${m.name} is on the JIL ${m.church||''} church list ✓`,4000);} }
+  rerender();
+}
+function rerender(){
+  if(currentPage==='members') refreshMembersTable();
+  else if(currentPage==='leaders') renderLeaders();
+}
+function churchField(id,value){
+  return `<div class="form-row"><label>Which church does this person belong to? *</label><select id="${id}"><option value="">Choose church</option>${People.CHURCHES.map(c=>`<option value="${c}" ${c===value?'selected':''}>JIL ${c}</option>`).join('')}</select></div>`;
+}
+function askChurch(mid,value){
+  const m=members.find(x=>x.id===mid);
+  openModal(`<h3>${esc(m.name)}</h3>${churchField('ask-church')}
+    <button class="btn btn-primary btn-block" onclick="confirmChurch('${mid}','${value}')">Save</button>
+    <button class="btn btn-outline btn-block mt-8" onclick="closeModal()">Cancel</button>`);
+}
+async function confirmChurch(mid,value){
+  const church=document.getElementById('ask-church').value;
+  if(!church){toast('Choose a church');return;}
+  closeModal(); await setStatus(mid,value,church);
+}
+// Mark people who reached 14 life group Sundays, so the database adds them to their church list
+async function syncReachedMembers(){
+  let changed=0;
+  for(const m of members){
+    if(m.reached_member!==false||stageInfo(m.id).weeks<14) continue;
+    const {error}=await sb.from('members').update({reached_member:true}).eq('id',m.id);
+    if(error) break;
+    m.reached_member=true; changed++;
+  }
+  if(changed) await refreshChurchLists();
+}
+// The database may have added or linked a church record: read both again
+async function refreshChurchLists(){
+  if(!peopleAllowed()) return;
+  await loadPeople();
+}
 function getTotalAtt(memberId) {
   let n = 0;
   const mAtt = attendance[memberId] || {};
@@ -165,7 +215,7 @@ async function doForgotPassword(){
 async function doLogout(){
   await sb.auth.signOut();
   currentUser=null; userProfile=null;
-  lifegroups=[]; members=[]; attendance={}; people=[]; wsRows=[]; indexWorship();
+  lifegroups=[]; members=[]; attendance={}; people=[]; leaders=[]; wsRows=[]; indexWorship();
   showScreen('auth');
 }
 
@@ -252,6 +302,7 @@ function defaultTeachings(){
 // ══════════════════════════════════════════════════════════
 async function loadAllData(){
   await loadPeople();
+  await loadLeaders();
   const uid=currentUser.id;
   const isAdmin=isAdminLevel()||isSuperAdmin(); // level 2+ sees all groups
 
@@ -304,6 +355,8 @@ async function loadAllData(){
   // Bible study log
   const {data:bsl}=await sb.from('bible_study_log').select('*').in('lifegroup_id',lgIds).order('date',{ascending:false});
   bibleStudyLog=bsl||[];
+
+  await syncReachedMembers();
 }
 
 // ══════════════════════════════════════════════════════════
@@ -313,8 +366,20 @@ function launchApp(){
   showScreen('app');
   updateSidebarUser();
   buildNav();
-  showPage('dashboard');
+  // After a refresh, stay on the page you were on
+  const last=location.hash.slice(1);
+  showPage(PAGE_TITLES[last]?last:'dashboard');
 }
+
+function updateBackButtons(){
+  document.querySelectorAll('.back-btn').forEach(b=>b.classList.toggle('hidden',!(history.state?.depth>0)));
+}
+window.addEventListener('popstate',e=>{
+  if(!currentUser||!e.state?.page) return;
+  closeModal(); closeDrawer();
+  if(e.state.lv) Object.assign(leaderView,e.state.lv);
+  showPage(e.state.page,true);
+});
 
 function showScreen(name){
   document.getElementById('auth-screen').classList.toggle('hidden',name!=='auth');
@@ -352,6 +417,7 @@ const NAV_ITEMS = [
   ]},
   {section:'Admin', items:[
     {id:'admin-hub',icon:'ti-chart-bar',label:'Admin Hub'},
+    {id:'leaders',icon:'ti-users',label:'Life Group Leaders'},
     {id:'settings',icon:'ti-settings',label:'Settings'},
   ]},
 ];
@@ -396,11 +462,15 @@ const PAGE_TITLES = {
   'church-Barra':'JIL Barra', 'church-Alubijid':'JIL Alubijid',
   dashboard:'Dashboard', lifegroups:'Life Groups', members:'All Members',
   attendance:'Attendance', teachings:'Teaching Library', reminders:'Reminders',
-  'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', settings:'Settings',
+  'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', leaders:'Life Group Leaders', settings:'Settings',
 };
 
-function showPage(id){
+function showPage(id,fromHistory){
+  // Remember pages so Back returns to the previous one
+  if(!fromHistory&&history.state?.page!==id)
+    history[history.state?.page?'pushState':'replaceState']({page:id,depth:(history.state?.depth??-1)+1},'','#'+id);
   currentPage=id;
+  updateBackButtons();
   setActiveNav(id);
   const title=PAGE_TITLES[id]||id;
   const tt=document.getElementById('topbar-title');
@@ -420,6 +490,7 @@ function showPage(id){
     reminders: renderReminders,
     'ai-coach': renderAICoach,
     'admin-hub': renderAdminHub,
+    leaders: renderLeaders,
     settings: renderSettings,
   };
   const container=document.getElementById('page-container');
@@ -621,6 +692,7 @@ function buildLGCard(lg){
       <div style="display:flex;align-items:flex-start;justify-content:space-between">
         <div>
           <div style="font-weight:700;font-size:15px">${esc(lg.name)}</div>
+          ${peopleAllowed()?`<div class="lg-leader" style="font-size:12px;margin-top:2px">Leader: ${esc(leaderName(lg.leader_id))}</div>`:''}
           <div style="font-size:11px;opacity:.65;margin-top:3px">
             <i class="ti ti-calendar" style="font-size:12px"></i> ${esc(lg.day)} &nbsp;
             <i class="ti ti-clock" style="font-size:12px"></i> ${esc(lg.time)} &nbsp;
@@ -764,6 +836,7 @@ async function toggleAtt(memberId, lgId, year, month, week){
     year:parseInt(year), month:parseInt(month), week,
     present:next
   },{onConflict:'member_id,lifegroup_id,year,month,week'});
+  await syncReachedMembers();
 
   // Refresh current page
   if(currentPage==='attendance') renderAttTable();
@@ -801,7 +874,7 @@ function refreshMembersTable(){
     return true;
   });
   const rows=mems.map(m=>{
-    const {status:s,weeks:total}=stageInfo(m.id);
+    const {weeks:total}=stageInfo(m.id);
     const pct=Math.min(100,Math.round((total/14)*100));
     const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
     return `<tr>
@@ -812,7 +885,7 @@ function refreshMembersTable(){
         </div>
       </div></td>
       <td class="text-xs" style="color:var(--muted)">${esc(lg?.name||'—')}</td>
-      <td>${statusBadge(s)}</td>
+      <td>${statusSelect(m)}${!m.church&&!m.person_id?`<button class="btn btn-outline btn-sm" style="margin-top:4px" onclick="askChurch('${m.id}','${m.status_override||''}')">Set church</button>`:`<div class="text-xs" style="color:var(--muted)">${m.church?'JIL '+esc(m.church):''}</div>`}</td>
       <td style="min-width:90px">
         <div class="text-xs" style="color:var(--muted);margin-bottom:2px">${total}/14</div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:var(--sage)"></div></div>
@@ -973,14 +1046,15 @@ function renderAdminHub(){
   const score=total?Math.round(((counts.member*3+counts.attendee*2+counts.firsttimer)/(total*3))*100):0;
   const scoreColor=score>=70?'var(--sage)':score>=40?'var(--amber)':'var(--coral)';
   const actions=document.getElementById('topbar-actions');
-  if(actions) actions.innerHTML=`<button class="btn btn-outline btn-sm" onclick="exportReport()"><i class="ti ti-download"></i> Export</button>`;
+  if(actions) actions.innerHTML=`
+    <button class="btn btn-outline btn-sm" onclick="exportReport()"><i class="ti ti-download"></i> Export</button>`;
 
   const lgRows=lifegroups.map(lg=>{
     const mems=members.filter(m=>m.lifegroup_id===lg.id);
     const s={firsttimer:0,attendee:0,member:0};
     mems.forEach(m=>{const st=calcStatus(m.id);s[st]++;});
     return `<tr>
-      <td><strong>${esc(lg.name)}</strong><br><span class="text-xs" style="color:var(--muted)">${esc(lg.day)} · ${esc(lg.time)}</span></td>
+      <td><strong>${esc(lg.name)}</strong>${peopleAllowed()?`<br><span class="text-xs">${esc(leaderName(lg.leader_id))}</span>`:''}<br><span class="text-xs" style="color:var(--muted)">${esc(lg.day)} · ${esc(lg.time)}</span></td>
       <td>${mems.length}</td>
       <td>${s.firsttimer}</td><td>${s.attendee}</td>
       <td><strong style="color:var(--sage)">${s.member}</strong></td>
@@ -988,6 +1062,7 @@ function renderAdminHub(){
   }).join('');
 
   document.getElementById('page-container').innerHTML=`
+    <button class="btn btn-primary btn-block" style="margin-bottom:12px" onclick="showPage('leaders')"><i class="ti ti-users"></i> Life Group Leaders by church</button>
     ${fiscalHubHTML()}
     <div class="fw-700" style="margin:16px 0 10px;color:var(--navy)">Life Group Records</div>
     <div class="stat-grid" style="margin-bottom:16px">
@@ -1186,6 +1261,7 @@ function openAddMemberModal(lgId,manual){
       <div class="form-row"><label>Birthdate</label><input id="am-bdate" type="date" oninput="suggestCategory(this.value,'am-cat')"></div>
       <div class="form-row"><label>Life Group *</label><select id="am-lg">${lgOpts}</select></div>
     </div>
+    ${churchField('am-church')}
     <div class="form-row"><label>Records (these do not change the status)</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-christ"  style="width:16px;height:16px"> Accepted Christ</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-baptized"  style="width:16px;height:16px"> Water baptized</label>
@@ -1222,11 +1298,13 @@ async function saveMember(){
   const name=document.getElementById('am-name').value.trim();
   if(!name){toast('Name is required');return;}
   const lgId=document.getElementById('am-lg').value;
+  const church=document.getElementById('am-church').value;
+  if(!church){toast('Choose which church this person belongs to');return;}
   const type=document.getElementById('am-type').value;
   const {data,error}=await sb.from('members').insert({
     name, phone:document.getElementById('am-phone').value,
     birthdate:document.getElementById('am-bdate').value||null,
-    lifegroup_id:lgId,
+    lifegroup_id:lgId, church,
     observation:document.getElementById('am-obs').value,
     follow_up_date:document.getElementById('am-fu').value||null,
     lg_only:type==='lgOnly', ws_only:type==='wsOnly', lg_and_ws:type==='lgAndWs',
@@ -1238,6 +1316,7 @@ async function saveMember(){
   if(error){toast('Error: '+error.message);return;}
   members.push(data); closeModal();
   toast(`${name} added ✓`);
+  if(currentPage==='leaders') renderLeaders();
   if(currentPage==='dashboard') renderDashboard();
   if(currentPage==='lifegroups') renderLifeGroups();
   if(currentPage==='members') refreshMembersTable();
@@ -1246,7 +1325,7 @@ async function saveMember(){
 function openMemberDetail(mid){
   const m=members.find(x=>x.id===mid); if(!m) return;
   const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===m.lifegroup_id?'selected':''}>${esc(l.name)}</option>`).join('');
-  const total=getTotalAtt(mid); const info=stageInfo(mid); const status=info.status;
+  const total=getTotalAtt(mid); const info=stageInfo(mid); const status=calcStatus(mid);
   openModal(`
     <h3>${esc(m.name)}</h3>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${statusBadge(status)} ${serviceBadge(m)} <span class="badge" style="background:var(--bg);color:var(--muted)">${total} attendance</span></div>
@@ -1258,6 +1337,7 @@ function openMemberDetail(mid){
       <div class="form-row"><label>Birthdate</label><input id="ed-bdate" type="date" value="${esc(m.birthdate||'')}" oninput="suggestCategory(this.value,'ed-cat')"></div>
       <div class="form-row"><label>Life Group</label><select id="ed-lg">${lgOpts}</select></div>
     </div>
+    ${churchField('ed-church',m.church)}
     <div class="text-xs" style="color:var(--muted);margin-bottom:10px">${info.weeks} weeks attended since September 2026. 14 = Member, 4 or more = Attendee, fewer = First Timer.${info.alreadyMember?' Already a member on the church list.':''}</div>
     <div class="form-row"><label>Records (these do not change the status)</label>
       <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="ed-christ" ${m.accepted_christ?'checked':''} style="width:16px;height:16px"> Accepted Christ</label>
@@ -1315,6 +1395,7 @@ async function updateMember(mid){
     phone:document.getElementById('ed-phone').value,
     birthdate:document.getElementById('ed-bdate').value||null,
     lifegroup_id:document.getElementById('ed-lg').value,
+    church:document.getElementById('ed-church').value||null,
     observation:document.getElementById('ed-obs').value,
     follow_up_date:document.getElementById('ed-fu').value||null,
     lg_only:type==='lgOnly', ws_only:type==='wsOnly', lg_and_ws:type==='lgAndWs',
@@ -1327,7 +1408,9 @@ async function updateMember(mid){
   const {error}=await sb.from('members').update(updates).eq('id',mid);
   if(error){toast('Error: '+error.message);return;}
   const m=members.find(x=>x.id===mid); if(m) Object.assign(m,updates);
+  await refreshChurchLists();
   closeModal(); toast('Saved ✓');
+  if(currentPage==='leaders') renderLeaders();
   if(currentPage==='lifegroups') renderLifeGroups();
   if(currentPage==='members') refreshMembersTable();
   if(currentPage==='dashboard') renderDashboard();
@@ -1350,9 +1433,10 @@ async function deleteMember(mid){
   if(currentPage==='dashboard') renderDashboard();
 }
 
-function openAddLGModal(){
+function openAddLGModal(leaderId){
   openModal(`
     <h3>New Life Group</h3>
+    ${peopleAllowed()&&leaders.length?`<div class="form-row"><label>Leader</label><select id="lg-leader">${leaderOptions(leaderId||currentUser.id)}</select></div>`:''}
     <div class="form-row"><label>Name *</label><input id="lg-name" placeholder="e.g. The Upper Room"></div>
     <div class="form-grid-2">
       <div class="form-row"><label>Meeting Day</label>
@@ -1370,13 +1454,14 @@ async function saveLG(){
   const name=document.getElementById('lg-name').value.trim();
   if(!name){toast('Name required');return;}
   const {data,error}=await sb.from('lifegroups').insert({
-    name, leader_id:currentUser.id,
+    name, leader_id:document.getElementById('lg-leader')?.value||currentUser.id,
     day:document.getElementById('lg-day').value,
     time:document.getElementById('lg-time').value,
     location:document.getElementById('lg-loc').value,
   }).select().single();
   if(error){toast('Error: '+error.message);return;}
   lifegroups.push(data); closeModal(); toast(`${name} created ✓`);
+  if(currentPage==='leaders') renderLeaders();
   if(currentPage==='lifegroups') renderLifeGroups();
   if(currentPage==='dashboard') renderDashboard();
 }

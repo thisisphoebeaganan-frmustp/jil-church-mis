@@ -129,7 +129,7 @@ function renderSunday(church){
     return `<div class="card ws-cat" style="margin-bottom:10px;padding:10px 14px">
       <div class="card-title" style="margin-bottom:4px">${c} · ${list.filter(p=>present.has(p.id)).length} of ${list.length} present</div>
       ${list.map(p=>`<label class="ws-row"><input type="checkbox" data-id="${p.id}" ${present.has(p.id)?'checked':''} onchange="toggleWorship('${church}',this)">
-        <span style="flex:1">${esc(fullName(p))}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays in total · this month ${inMonth[p.id]?.present||0}/${month.sundays}</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
+        <span style="flex:1">${esc(fullName(p))}${originHTML(p)}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays in total · this month ${inMonth[p.id]?.present||0}/${month.sundays}</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
     </div>`;
   }).join('');
   const total=all.filter(p=>present.has(p.id)).length;
@@ -244,7 +244,7 @@ function renderPeopleTable(church){
     &&(!q||[p.surname,p.name,p.leader,p.lifegroup_name].join(' ').toLowerCase().includes(q)));
   const flag=t=>`<div class="text-xs" style="color:var(--amber)">${t}</div>`;
   const rows=list.map(p=>`<tr onclick="openPersonModal('${church}','${p.id}')" style="cursor:pointer">
-    <td class="fw-600">${esc(p.surname)}</td>
+    <td class="fw-600">${esc(p.surname)}${originHTML(p)}</td>
     <td>${esc(p.name)}${counts[nameKey(p)]>1?flag('possible duplicate'):''}</td>
     <td>${esc(p.gender||'')}</td>
     <td>${esc(p.birthday||'')}${p.birthday_unverified?flag('please verify'):''}</td>
@@ -363,7 +363,7 @@ async function addPicked(){
   if(!chosen.length) return;
   document.getElementById('pk-add').disabled=true;
   const {data,error}=await sb.from('members').insert(chosen.map(p=>({
-    person_id:p.id, lifegroup_id:lg.id, name:`${p.name} ${p.surname}`, phone:p.mobile||'',
+    person_id:p.id, church:p.church, lifegroup_id:lg.id, name:`${p.name} ${p.surname}`, phone:p.mobile||'',
     birthdate:p.birthday||null, category:MEMBER_CATEGORY[People.category(p)]||null,
     lg_only:p.status==='LGAM', ws_only:p.status==='WSAM', lg_and_ws:p.status==='WSAM/LGAM', ws_invited:false
   }))).select();
@@ -374,7 +374,7 @@ async function addPicked(){
   if(lg.leader_id===currentUser.id&&userProfile?.name) info.leader=userProfile.name;
   const {error:e2}=await sb.from('people').update(info).in('id',chosen.map(p=>p.id));
   if(!e2) chosen.forEach(p=>Object.assign(p,info));
-  closeModal(); expandedLGId=lg.id; showPage(currentPage);
+  closeModal(); expandedLGId=lg.id; showPage(currentPage,true);
   toast(e2?'Added, but the church list was not updated':`${chosen.length} added ✓`);
 }
 
@@ -385,4 +385,90 @@ async function syncLinkedMembers(id){
   const {error}=await sb.from('members').update(info).eq('person_id',id);
   if(error){toast('Saved, but life group records were not updated');return;}
   members.filter(m=>m.person_id===id).forEach(m=>Object.assign(m,info));
+}
+
+// ── Admin: life groups of each leader account ──
+let leaders = [], leadersError = '';
+async function loadLeaders(){
+  leaders=[]; leadersError='';
+  if(!peopleAllowed()) return;
+  const {data,error}=await sb.from('profiles').select('id,name,church').order('name');
+  if(error) leadersError=error.message; else leaders=[].concat(data||[]);
+}
+const leaderName=id=>leaders.find(l=>l.id===id)?.name||'Unknown leader';
+
+// Where a church record came from, when a Life Group added or moved it
+function originHTML(p){
+  if(!p.source) return '';
+  const fresh=p.source_at&&Date.now()-new Date(p.source_at)<60*86400000;
+  return `<span class="new-tag" style="display:block">${fresh?'NEW · ':''}${esc(p.source)}</span>`;
+}
+
+const leaderView={church:'',leader:'',group:''};
+const leaderChurch=l=>People.CHURCHES.find(c=>(l?.church||'').toLowerCase().includes(c.toLowerCase()))||'Other';
+const sortedLeaders=()=>{
+  const missing=lifegroups.map(g=>g.leader_id).filter(id=>!leaders.some(l=>l.id===id));
+  return [...leaders,...[...new Set(missing)].map(id=>({id,name:'Unknown leader',church:''}))]
+    .sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+};
+const leaderOptions=selected=>sortedLeaders().map(l=>`<option value="${l.id}" ${l.id===selected?'selected':''}>${esc(l.name)} (${esc(l.church||'church not set')})</option>`).join('');
+const statusTally=list=>['member','attendee','firsttimer'].map(s=>`${statusLabel(s)}: ${list.filter(m=>calcStatus(m.id)===s).length}`).join(' · ');
+
+// Move between the list, a leader and a group; Back undoes one step
+function openLeader(leader,group=''){
+  Object.assign(leaderView,{leader,group});
+  history.pushState({page:'leaders',depth:(history.state?.depth??0)+1,lv:{...leaderView}},'','#leaders');
+  updateBackButtons(); renderLeaders(); window.scrollTo(0,0);
+}
+function renderLeaders(){
+  const c=document.getElementById('page-container');
+  if(!peopleAllowed()){c.innerHTML='<div class="card">Only admins can see all leaders.</div>';return;}
+  // Remember where this history entry is
+  if(history.state?.page==='leaders') history.replaceState({...history.state,lv:{...leaderView}},'');
+  const group=lifegroups.find(g=>g.id===leaderView.group);
+  const leader=sortedLeaders().find(l=>l.id===leaderView.leader);
+  c.innerHTML=(leadersError?`<p class="text-muted">Could not load leaders: ${esc(leadersError)}</p>`:'')
+    +(group?groupHTML(group):leader?leaderHTML(leader):leaderListHTML());
+}
+function leaderListHTML(){
+  const all=sortedLeaders();
+  const chips=['',...People.CHURCHES,'Other'].map(x=>`<button class="btn btn-sm ${leaderView.church===x?'btn-primary':'btn-outline'}" onclick="leaderView.church='${x}';renderLeaders()">${x?(x==='Other'?'Other':'JIL '+x):'All'}</button>`).join('');
+  const sections=[...People.CHURCHES,'Other'].filter(ch=>!leaderView.church||leaderView.church===ch).map(ch=>{
+    const list=all.filter(l=>leaderChurch(l)===ch);
+    if(!list.length) return leaderView.church?'<p class="text-muted">No leaders here yet.</p>':'';
+    return `<div class="card" style="margin-bottom:12px"><div class="card-title">${ch==='Other'?'Church not set':'JIL '+ch} · ${list.length} leader${list.length===1?'':'s'}</div>
+      ${list.map(l=>{
+        const groups=lifegroups.filter(g=>g.leader_id===l.id);
+        const own=members.filter(m=>groups.some(g=>g.id===m.lifegroup_id));
+        return `<div class="leader-row" role="button" style="cursor:pointer" onclick="openLeader('${l.id}')"><div class="fw-700">${esc(l.name)}</div>
+          <div class="text-xs text-muted">${groups.length} life group${groups.length===1?'':'s'} · ${own.length} member${own.length===1?'':'s'}</div>
+          <div class="text-xs">${statusTally(own)}</div></div>`;
+      }).join('')}</div>`;
+  }).join('');
+  return `<div class="chip-row">${chips}</div>${sections}<p class="text-xs text-muted">Leaders appear after they create an account and fill in their profile.</p>`;
+}
+function leaderHTML(l){
+  const groups=lifegroups.filter(g=>g.leader_id===l.id);
+  return `<div class="card"><div class="card-title">${esc(l.name)}</div>
+    <div class="text-xs text-muted" style="margin-bottom:8px">${esc(l.church||'Church not set')}</div>
+    ${groups.map(g=>{
+      const list=members.filter(m=>m.lifegroup_id===g.id);
+      return `<div class="leader-row group-row" role="button" style="cursor:pointer" onclick="openLeader('${l.id}','${g.id}')"><div class="fw-600">${esc(g.name)}</div>
+        <div class="text-xs text-muted">${esc([g.day,g.time,g.location].filter(Boolean).join(' · '))}</div><div class="text-xs">${statusTally(list)}</div></div>`;
+    }).join('')||'<p class="text-muted">No life group yet.</p>'}
+    <button class="btn btn-outline btn-block mt-8" onclick="openAddLGModal('${l.id}')">New life group for this leader</button></div>`;
+}
+function groupHTML(g){
+  const list=members.filter(m=>m.lifegroup_id===g.id);
+  return `<div class="card"><div class="card-title">${esc(g.name)}</div>
+    <div class="form-row"><label>Assigned leader</label><select id="grp-leader" onchange="assignLeader('${g.id}',this.value)">${leaderOptions(g.leader_id)}</select></div>
+    <button class="btn btn-primary btn-block" onclick="openAddMemberModal('${g.id}')"><i class="ti ti-plus"></i> Add member</button>
+    ${list.map(m=>`<div class="ws-row"><span style="flex:1" onclick="openMemberDetail('${m.id}')">${esc(m.name)}<span class="text-xs text-muted" style="display:block">${m.church?'JIL '+esc(m.church):'Church not set'}</span></span>${statusSelect(m)}</div>`).join('')||'<p class="text-muted mt-8">No members yet.</p>'}</div>`;
+}
+async function assignLeader(groupId,leaderId){
+  const g=lifegroups.find(x=>x.id===groupId); if(!g||g.leader_id===leaderId) return;
+  if(!confirm(`Give "${g.name}" to ${leaderName(leaderId)}?`)){renderLeaders();return;}
+  const {error}=await sb.from('lifegroups').update({leader_id:leaderId}).eq('id',groupId);
+  if(error){alert('Not saved: '+error.message);renderLeaders();return;}
+  g.leader_id=leaderId; leaderView.leader=leaderId; toast('Leader assigned ✓'); renderLeaders();
 }

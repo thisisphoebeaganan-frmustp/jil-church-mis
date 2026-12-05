@@ -262,7 +262,7 @@ table.data-table tr:hover td{background:#fafaf8}
 .ws-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}
 .ws-row input{width:22px;height:22px;flex-shrink:0}
 .pick-scroll{max-height:38vh;overflow-y:auto;margin-top:4px}
-.avg-list{margin-top:12px}.avg-list summary{cursor:pointer;font-weight:700;color:var(--navy);padding:6px 0}.avg-table tbody th{width:52%}
+.back-btn{border:none;background:none;font-size:22px;line-height:1;cursor:pointer;padding:0 6px;color:var(--navy)}.back-btn.hidden{display:none}.mobile-topbar .back-btn{color:#fff}.chip-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.new-tag{font-size:11px;color:var(--sage);font-weight:600}.leader-row{border-bottom:1px solid var(--border);padding:6px 0}.leader-row summary{cursor:pointer;font-weight:700;color:var(--navy);padding:6px 0}.status-select{padding:6px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12px;min-width:130px}.avg-list{margin-top:12px}.avg-list summary{cursor:pointer;font-weight:700;color:var(--navy);padding:6px 0}.avg-table tbody th{width:52%}
 .spinner{width:15px;height:15px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0}
 @keyframes spin{to{transform:rotate(360deg)}}
 .btn:disabled{opacity:.8;cursor:default}
@@ -382,7 +382,8 @@ table.data-table tr:hover td{background:#fafaf8}
   <!-- Mobile topbar -->
   <div class="mobile-topbar">
     <button class="hamburger" onclick="openDrawer()" aria-label="Menu"><i class="ti ti-menu-2"></i></button>
-    <h2 id="mobile-page-title">Dashboard</h2>
+    <button class="back-btn hidden" aria-label="Back" onclick="history.back()">&#8592;</button>
+<h2 id="mobile-page-title">Dashboard</h2>
     <button class="btn-icon" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:#fff" onclick="openAddMemberModal()"><i class="ti ti-plus"></i></button>
   </div>
 
@@ -425,7 +426,8 @@ table.data-table tr:hover td{background:#fafaf8}
     <!-- Main content -->
     <div class="main">
       <div class="topbar">
-        <h2 id="topbar-title">Dashboard</h2>
+        <button class="back-btn hidden" aria-label="Back" onclick="history.back()">&#8592;</button>
+<h2 id="topbar-title">Dashboard</h2>
         <div class="topbar-actions" id="topbar-actions"></div>
       </div>
 
