@@ -23,6 +23,8 @@
 3. Click Run → you should see "Success"
 4. Run a **second query** — paste `migrations/002_add_member_fields.sql` and Run
    (adds `category`, `ws_invited`, `ws_invite_date` columns to the members table)
+5. Run a **third query** — paste `migrations/003_security_and_membership.sql` and Run
+   (required: security fixes and membership fields)
 
 ### STEP 3 — Get your API keys
 1. Supabase → Settings → API
@@ -65,10 +67,10 @@ npm install -g supabase
 
 # Login & link your project
 supabase login
-supabase link --project-ref zeaozwjhxhbigxiuunor
+supabase link --project-ref gyqafcgmxattxzirjkrk
 
 # Deploy the function
-supabase functions deploy ai-coach --no-verify-jwt
+supabase functions deploy ai-coach
 
 # Set your Anthropic API key as a secret
 supabase secrets set ANTHROPIC_API_KEY=sk-ant-YOUR-KEY-HERE
@@ -149,3 +151,8 @@ church-mis/
 - Claude API: Small usage for AI Coach (~$0.01 per conversation)
 
 For 1 church with <50 leaders and <1000 members: **$0/month**
+
+## Church database (JIL Barra and JIL Alubijid)
+
+Run `migrations/004_people.sql` after 003. People data is never stored in this repository.
+Only accounts at Admin level or higher can see or edit the lists. People are delisted, not deleted.

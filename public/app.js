@@ -3,9 +3,9 @@
 // ══════════════════════════════════════════════════════════
 
 // ── SUPABASE CLIENT ──
-let supabase;
+let sb;
 try {
-  supabase = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+  sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
 } catch(e) {
   console.error('Supabase init failed. Check config.js:', e);
 }
@@ -28,16 +28,32 @@ let expandedLGId = null;
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 
+// Make saved text safe to place inside HTML
+function esc(v){
+  return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 // ══════════════════════════════════════════════════════════
 // STATUS / HELPERS
 // ══════════════════════════════════════════════════════════
-function calcStatus(memberId) {
-  const total = getTotalAtt(memberId);
-  if (total === 0) return 'invite';
-  if (total <= 3) return 'firsttimer';
-  if (total <= 13) return 'attendee';
-  return 'member';
+function attendedWeeks(memberId){
+  const out=[], byLg=attendance[memberId]||{};
+  for(const lgId in byLg)
+    for(const y in byLg[lgId])
+      for(const m in byLg[lgId][y])
+        for(const w in byLg[lgId][y][m])
+          if(byLg[lgId][y][m][w]) out.push({lg:lgId,y:+y,m:+m,w});
+  return out;
 }
+// Weeks a life group met = weeks where at least one person was marked present
+function stageInfo(memberId){
+  const m=members.find(x=>x.id===memberId)||{};
+  const attended=attendedWeeks(memberId);
+  const groups=new Set([m.lifegroup_id,...attended.map(a=>a.lg)]);
+  const held=Object.keys(attendance).flatMap(attendedWeeks).filter(a=>groups.has(a.lg));
+  return Stage.evaluate({attended,held,accepted_christ:m.accepted_christ,water_baptized:m.water_baptized});
+}
+function calcStatus(memberId){ return stageInfo(memberId).status; }
 function getTotalAtt(memberId) {
   let n = 0;
   const mAtt = attendance[memberId] || {};
@@ -107,7 +123,7 @@ async function doLogin(){
   const errEl=document.getElementById('login-error');
   errEl.style.display='none';
   if(!email||!pass){errEl.textContent='Please fill in all fields.';errEl.style.display='block';return;}
-  const {data,error}=await supabase.auth.signInWithPassword({email,password:pass});
+  const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
   if(error){errEl.textContent=error.message;errEl.style.display='block';return;}
   await onLogin(data.user);
 }
@@ -119,7 +135,7 @@ async function doSignup(){
   errEl.style.display='none';
   if(!email||!pass){errEl.textContent='Please fill in all fields.';errEl.style.display='block';return;}
   if(pass.length<6){errEl.textContent='Password must be at least 6 characters.';errEl.style.display='block';return;}
-  const {data,error}=await supabase.auth.signUp({email,password:pass});
+  const {data,error}=await sb.auth.signUp({email,password:pass});
   if(error){errEl.textContent=error.message;errEl.style.display='block';return;}
   currentUser=data.user;
   showScreen('onboard');
@@ -128,23 +144,23 @@ async function doSignup(){
 async function doForgotPassword(){
   const email=prompt('Enter your email address:');
   if(!email) return;
-  const {error}=await supabase.auth.resetPasswordForEmail(email);
+  const {error}=await sb.auth.resetPasswordForEmail(email);
   if(error) alert('Error: '+error.message);
   else alert('Password reset email sent! Check your inbox.');
 }
 
 async function doLogout(){
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
   currentUser=null; userProfile=null;
-  lifegroups=[]; members=[]; attendance={};
+  lifegroups=[]; members=[]; attendance={}; people=[];
   showScreen('auth');
 }
 
 async function onLogin(user){
   currentUser=user;
   window.rbac=new RBACService();
-  await window.rbac.loadUserRole(supabase,user.id);
-  const {data:profile}=await supabase.from('profiles').select('*').eq('id',user.id).single();
+  await window.rbac.loadUserRole(sb,user.id);
+  const {data:profile}=await sb.from('profiles').select('*').eq('id',user.id).single();
   if(!profile){showScreen('onboard');return;}
   userProfile=profile;
   await loadAllData();
@@ -182,13 +198,13 @@ async function finishOnboard(){
     category:selectedCat,
     created_at:new Date().toISOString()
   };
-  const {error}=await supabase.from('profiles').upsert(profile);
+  const {error}=await sb.from('profiles').upsert(profile);
   if(error){toast('Error saving profile: '+error.message);return;}
   userProfile=profile;
 
   // Create first life group
   const lgName=document.getElementById('ob-lgname').value.trim()||'My Life Group';
-  const {data:lg,error:lge}=await supabase.from('lifegroups').insert({
+  const {data:lg,error:lge}=await sb.from('lifegroups').insert({
     name:lgName,
     leader_id:currentUser.id,
     day:document.getElementById('ob-lgday').value,
@@ -198,11 +214,11 @@ async function finishOnboard(){
   if(!lge && lg) lifegroups=[lg];
 
   // Seed default teachings
-  await supabase.from('teachings').insert(defaultTeachings().map(t=>({...t,leader_id:currentUser.id})));
+  await sb.from('teachings').insert(defaultTeachings().map(t=>({...t,leader_id:currentUser.id})));
 
   // Initialize RBAC before loadAllData so admin-level checks work immediately
   window.rbac=new RBACService();
-  await window.rbac.loadUserRole(supabase,currentUser.id);
+  await window.rbac.loadUserRole(sb,currentUser.id);
 
   await loadAllData();
   launchApp();
@@ -222,11 +238,12 @@ function defaultTeachings(){
 // DATA LOADING
 // ══════════════════════════════════════════════════════════
 async function loadAllData(){
+  await loadPeople();
   const uid=currentUser.id;
   const isAdmin=isAdminLevel()||isSuperAdmin(); // level 2+ sees all groups
 
   // Life groups
-  let lgQ=supabase.from('lifegroups').select('*').order('name');
+  let lgQ=sb.from('lifegroups').select('*').order('name');
   if(!isAdmin) lgQ=lgQ.eq('leader_id',uid);
   const {data:lgs}=await lgQ;
   lifegroups=lgs||[];
@@ -234,16 +251,22 @@ async function loadAllData(){
   // Members
   const lgIds=lifegroups.map(l=>l.id);
   if(lgIds.length){
-    const {data:mems}=await supabase.from('members').select('*').in('lifegroup_id',lgIds).order('name');
+    const {data:mems}=await sb.from('members').select('*').in('lifegroup_id',lgIds).order('name');
     members=mems||[];
   } else { members=[]; }
 
   // Attendance
   if(members.length){
     const mIds=members.map(m=>m.id);
-    const {data:attRows}=await supabase.from('attendance').select('*').in('member_id',mIds);
+    const attRows=[];
+    for(let from=0;;from+=1000){
+      const {data:page,error}=await sb.from('attendance').select('*').in('member_id',mIds).order('id').range(from,from+999);
+      if(error){toast('Could not load attendance: '+error.message);break;}
+      attRows.push(...page);
+      if(page.length<1000) break;
+    }
     attendance={};
-    (attRows||[]).forEach(row=>{
+    attRows.forEach(row=>{
       if(!attendance[row.member_id]) attendance[row.member_id]={};
       if(!attendance[row.member_id][row.lifegroup_id]) attendance[row.member_id][row.lifegroup_id]={};
       if(!attendance[row.member_id][row.lifegroup_id][row.year]) attendance[row.member_id][row.lifegroup_id][row.year]={};
@@ -253,20 +276,20 @@ async function loadAllData(){
   }
 
   // Teachings
-  const {data:tch}=await supabase.from('teachings').select('*').eq('leader_id',uid).order('title');
+  const {data:tch}=await sb.from('teachings').select('*').eq('leader_id',uid).order('title');
   teachings=tch||[];
   if(!teachings.length){
     const ins=defaultTeachings().map(t=>({...t,leader_id:uid}));
-    const {data:newT}=await supabase.from('teachings').insert(ins).select();
+    const {data:newT}=await sb.from('teachings').insert(ins).select();
     teachings=newT||[];
   }
 
   // Reminders
-  const {data:rem}=await supabase.from('reminders').select('*').eq('leader_id',uid).order('datetime');
+  const {data:rem}=await sb.from('reminders').select('*').eq('leader_id',uid).order('datetime');
   reminders=rem||[];
 
   // Bible study log
-  const {data:bsl}=await supabase.from('bible_study_log').select('*').in('lifegroup_id',lgIds).order('date',{ascending:false});
+  const {data:bsl}=await sb.from('bible_study_log').select('*').in('lifegroup_id',lgIds).order('date',{ascending:false});
   bibleStudyLog=bsl||[];
 }
 
@@ -299,6 +322,10 @@ function updateSidebarUser(){
 // NAV BUILD
 // ══════════════════════════════════════════════════════════
 const NAV_ITEMS = [
+  {section:'Church Database', items:[
+    {id:'church-Barra',icon:'ti-building-church',label:'JIL Barra'},
+    {id:'church-Alubijid',icon:'ti-building-church',label:'JIL Alubijid'},
+  ]},
   {section:'My Ministry', items:[
     {id:'dashboard',icon:'ti-layout-dashboard',label:'Dashboard'},
     {id:'lifegroups',icon:'ti-users-group',label:'Life Groups'},
@@ -353,6 +380,7 @@ function closeDrawer(){
 // PAGE ROUTER
 // ══════════════════════════════════════════════════════════
 const PAGE_TITLES = {
+  'church-Barra':'JIL Barra', 'church-Alubijid':'JIL Alubijid',
   dashboard:'Dashboard', lifegroups:'Life Groups', members:'All Members',
   attendance:'Attendance', teachings:'Teaching Library', reminders:'Reminders',
   'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', settings:'Settings',
@@ -369,6 +397,8 @@ function showPage(id){
   const actions=document.getElementById('topbar-actions');
   if(actions) actions.innerHTML='';
   const pages={
+    'church-Barra': ()=>renderChurch('Barra'),
+    'church-Alubijid': ()=>renderChurch('Alubijid'),
     dashboard: renderDashboard,
     lifegroups: renderLifeGroups,
     members: renderMembers,
@@ -398,6 +428,7 @@ function renderDashboard(){
   const pending=members.filter(m=>m.follow_up_date&&new Date(m.follow_up_date)>=new Date().setHours(0,0,0,0)).length;
 
   document.getElementById('page-container').innerHTML=`
+    ${peopleSummaryHTML()}
     ${buildReminderBanner()}
     <div class="section-hdr"><span class="sec-title">Member Pipeline</span></div>
     ${buildPipeline(counts)}
@@ -439,8 +470,8 @@ function renderDashboard(){
     const cnt=members.filter(m=>m.lifegroup_id===lg.id).length;
     return `<div class="lg-card" onclick="showPage('lifegroups');expandedLGId='${lg.id}';renderLifeGroups()">
       <div class="lg-card-hdr">
-        <div style="font-weight:700;font-size:14px">${lg.name}</div>
-        <div style="font-size:11px;opacity:.65;margin-top:2px">${lg.day} · ${lg.time} · ${lg.location}</div>
+        <div style="font-weight:700;font-size:14px">${esc(lg.name)}</div>
+        <div style="font-size:11px;opacity:.65;margin-top:2px">${esc(lg.day)} · ${esc(lg.time)} · ${esc(lg.location)}</div>
       </div>
       <div class="lg-card-body">
         <span style="font-size:26px;font-weight:700;color:var(--navy);font-family:'Lora',serif">${cnt}</span>
@@ -462,8 +493,8 @@ function renderDashboard(){
     const urg=diff===0?'🔴 Today':diff===1?'🟡 Tomorrow':`🟢 In ${diff} days`;
     const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
     return `<div class="fu-card">
-      <div class="fu-name">${m.name} <span style="float:right;font-size:11px;font-weight:400">${urg}</span></div>
-      <div class="fu-detail">${statusLabel(calcStatus(m.id))} · ${lg?.name||'—'}</div>
+      <div class="fu-name">${esc(m.name)} <span style="float:right;font-size:11px;font-weight:400">${urg}</span></div>
+      <div class="fu-detail">${statusLabel(calcStatus(m.id))} · ${esc(lg?.name||'—')}</div>
     </div>`;
   }).join('');
 
@@ -475,8 +506,8 @@ function renderDashboard(){
     else arList.innerHTML=atRisk.map(m=>{
       const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
       return `<div class="fu-card" style="border-left-color:var(--coral)">
-        <div class="fu-name">${m.name} <span style="float:right;font-size:11px;font-weight:400;color:var(--coral)">Missed all of ${MONTHS[new Date().getMonth()]}</span></div>
-        <div class="fu-detail">${statusLabel(calcStatus(m.id))} · ${lg?.name||'—'} · ${getTotalAtt(m.id)} total att.</div>
+        <div class="fu-name">${esc(m.name)} <span style="float:right;font-size:11px;font-weight:400;color:var(--coral)">Missed all of ${MONTHS[new Date().getMonth()]}</span></div>
+        <div class="fu-detail">${statusLabel(calcStatus(m.id))} · ${esc(lg?.name||'—')} · ${getTotalAtt(m.id)} total att.</div>
       </div>`;
     }).join('');
   }
@@ -489,10 +520,10 @@ function renderDashboard(){
     else wsNudge.innerHTML=toInvite.map(m=>{
       const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
       return `<div class="fu-card" style="border-left-color:var(--sage)">
-        <div class="fu-name">${m.name}
+        <div class="fu-name">${esc(m.name)}
           <button class="btn btn-sm btn-outline" style="float:right;font-size:11px" onclick="markWSInvited('${m.id}')">Mark Invited</button>
         </div>
-        <div class="fu-detail">${getTotalAtt(m.id)} attendances · LG Only · ${lg?.name||'—'}</div>
+        <div class="fu-detail">${getTotalAtt(m.id)} attendances · LG Only · ${esc(lg?.name||'—')}</div>
       </div>`;
     }).join('');
   }
@@ -517,7 +548,7 @@ function getWSNurtureMembers(){
 }
 async function markWSInvited(mid){
   const today=new Date().toISOString().slice(0,10);
-  const {error}=await supabase.from('members').update({ws_invited:true,ws_invite_date:today}).eq('id',mid);
+  const {error}=await sb.from('members').update({ws_invited:true,ws_invite_date:today}).eq('id',mid);
   if(error){toast('Error: '+error.message);return;}
   const m=members.find(x=>x.id===mid);
   if(m){m.ws_invited=true;m.ws_invite_date=today;}
@@ -554,8 +585,8 @@ function buildReminderBanner(){
   const d=new Date(r.datetime);
   return `<div class="reminder-banner" style="margin-bottom:16px">
     <div class="rb-label">⏰ Upcoming Commitment</div>
-    <div class="rb-main">${r.title}</div>
-    <div class="rb-sub">${lg.name} · ${d.toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric'})} at ${d.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})} · ${r.location||''}</div>
+    <div class="rb-main">${esc(r.title)}</div>
+    <div class="rb-sub">${esc(lg.name)} · ${d.toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric'})} at ${d.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})} · ${esc(r.location||'')}</div>
   </div>`;
 }
 
@@ -577,11 +608,11 @@ function buildLGCard(lg){
     <div class="lg-card-hdr" onclick="toggleLG('${lg.id}')">
       <div style="display:flex;align-items:flex-start;justify-content:space-between">
         <div>
-          <div style="font-weight:700;font-size:15px">${lg.name}</div>
+          <div style="font-weight:700;font-size:15px">${esc(lg.name)}</div>
           <div style="font-size:11px;opacity:.65;margin-top:3px">
-            <i class="ti ti-calendar" style="font-size:12px"></i> ${lg.day} &nbsp;
-            <i class="ti ti-clock" style="font-size:12px"></i> ${lg.time} &nbsp;
-            <i class="ti ti-map-pin" style="font-size:12px"></i> ${lg.location}
+            <i class="ti ti-calendar" style="font-size:12px"></i> ${esc(lg.day)} &nbsp;
+            <i class="ti ti-clock" style="font-size:12px"></i> ${esc(lg.time)} &nbsp;
+            <i class="ti ti-map-pin" style="font-size:12px"></i> ${esc(lg.location)}
           </div>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
@@ -607,7 +638,7 @@ function buildLGMemberTable(lg, lgMembers){
   if(!lgMembers.length) return `<div style="padding:16px;color:var(--muted);font-size:13px">No members yet. Add your first member to this group.</div>`;
   const rows=lgMembers.map(m=>{
     const status=calcStatus(m.id);
-    const total=getTotalAtt(m.id);
+    const total=stageInfo(m.id).weeks;
     const pct=Math.min(100,Math.round((total/14)*100));
     const att=attendance[m.id]?.[lg.id]?.[yr]?.[mo]||{};
     const checks=Array.from({length:wks},(_,i)=>{
@@ -619,8 +650,8 @@ function buildLGMemberTable(lg, lgMembers){
       <td><div class="flex items-center gap-8">
         <div class="avatar" style="background:${avatarColor(m.name)}">${initials(m.name)}</div>
         <div>
-          <div class="fw-600" style="font-size:13px">${m.name}</div>
-          <div class="text-xs" style="color:var(--hint)">${m.birthdate||'—'}</div>
+          <div class="fw-600" style="font-size:13px">${esc(m.name)}</div>
+          <div class="text-xs" style="color:var(--hint)">${esc(m.birthdate||'—')}</div>
         </div>
       </div></td>
       <td>${statusBadge(status)}</td>
@@ -653,7 +684,7 @@ function renderAttendance(){
         <label style="font-size:12px;color:var(--muted);margin-bottom:4px;display:block">Life Group</label>
         <select id="att-lg" onchange="renderAttTable()" style="width:100%">
           <option value="">All Groups</option>
-          ${lifegroups.map(l=>`<option value="${l.id}">${l.name}</option>`).join('')}
+          ${lifegroups.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('')}
         </select>
       </div>
       <div style="flex:0 0 140px">
@@ -678,7 +709,7 @@ function renderAttTable(){
   const rows=mems.map(m=>{
     const att=attendance[m.id]?.[m.lifegroup_id]?.[yr]?.[moSel]||{};
     const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
-    const total=getTotalAtt(m.id);
+    const total=stageInfo(m.id).weeks;
     const checks=Array.from({length:wks},(_,i)=>{
       const wk='w'+(i+1);const p=!!att[wk];
       return `<td style="text-align:center;padding:6px 4px">
@@ -688,9 +719,9 @@ function renderAttTable(){
     return `<tr>
       <td><div class="flex items-center gap-8">
         <div class="avatar" style="background:${avatarColor(m.name)}">${initials(m.name)}</div>
-        ${m.name}
+        ${esc(m.name)}
       </div></td>
-      <td style="font-size:11px;color:var(--muted)">${lg?.name||'—'}</td>
+      <td style="font-size:11px;color:var(--muted)">${esc(lg?.name||'—')}</td>
       <td>${statusBadge(calcStatus(m.id))}</td>
       ${checks}
       <td><strong>${total}</strong>/14</td>
@@ -700,7 +731,7 @@ function renderAttTable(){
   container.innerHTML=`<div class="table-wrap"><table class="data-table">
     <thead><tr><th>Member</th><th>Group</th><th>Status</th>
       ${Array.from({length:wks},(_,i)=>`<th style="text-align:center">Wk ${i+1}</th>`).join('')}
-      <th>Total</th><th>Type</th>
+      <th>6-mo weeks</th><th>Type</th>
     </tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
@@ -716,7 +747,7 @@ async function toggleAtt(memberId, lgId, year, month, week){
   attendance[memberId][lgId][year][month][week]=next;
 
   // Upsert to Supabase
-  await supabase.from('attendance').upsert({
+  await sb.from('attendance').upsert({
     member_id:memberId, lifegroup_id:lgId,
     year:parseInt(year), month:parseInt(month), week,
     present:next
@@ -759,24 +790,24 @@ function refreshMembersTable(){
     return true;
   });
   const rows=mems.map(m=>{
-    const s=calcStatus(m.id); const total=getTotalAtt(m.id);
+    const {status:s,weeks:total}=stageInfo(m.id);
     const pct=Math.min(100,Math.round((total/14)*100));
     const lg=lifegroups.find(l=>l.id===m.lifegroup_id);
     return `<tr>
       <td><div class="flex items-center gap-8">
         <div class="avatar" style="background:${avatarColor(m.name)}">${initials(m.name)}</div>
-        <div><div class="fw-600" style="font-size:13px">${m.name}</div>
-          <div class="text-xs" style="color:var(--hint)">${m.phone||'—'}</div>
+        <div><div class="fw-600" style="font-size:13px">${esc(m.name)}</div>
+          <div class="text-xs" style="color:var(--hint)">${esc(m.phone||'—')}</div>
         </div>
       </div></td>
-      <td class="text-xs" style="color:var(--muted)">${lg?.name||'—'}</td>
+      <td class="text-xs" style="color:var(--muted)">${esc(lg?.name||'—')}</td>
       <td>${statusBadge(s)}</td>
       <td style="min-width:90px">
         <div class="text-xs" style="color:var(--muted);margin-bottom:2px">${total}/14</div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:var(--sage)"></div></div>
       </td>
       <td>${serviceBadge(m)}</td>
-      <td class="text-xs" style="color:var(--muted)">${m.follow_up_date||'—'}</td>
+      <td class="text-xs" style="color:var(--muted)">${esc(m.follow_up_date||'—')}</td>
       <td><button class="btn-icon btn-sm" onclick="openMemberDetail('${m.id}')"><i class="ti ti-edit"></i></button></td>
     </tr>`;
   }).join('');
@@ -816,16 +847,16 @@ function refreshTeachings(){
     <div class="teaching-card">
       <div class="t-icon"><i class="ti ti-book-2"></i></div>
       <div style="flex:1">
-        <div style="font-weight:700;font-size:14px;color:var(--navy)">${t.title}</div>
-        <div class="text-xs" style="color:var(--muted);margin:2px 0">${t.stage} · ${t.resource}</div>
-        <div style="font-size:13px;color:var(--text);margin-top:4px">${t.description}</div>
+        <div style="font-weight:700;font-size:14px;color:var(--navy)">${esc(t.title)}</div>
+        <div class="text-xs" style="color:var(--muted);margin:2px 0">${esc(t.stage)} · ${esc(t.resource)}</div>
+        <div style="font-size:13px;color:var(--text);margin-top:4px">${esc(t.description)}</div>
       </div>
       ${t.is_custom?`<button class="btn-icon btn-sm" onclick="deleteTeaching('${t.id}')"><i class="ti ti-trash" style="color:var(--coral)"></i></button>`:''}
     </div>`).join('')||`<p class="text-muted">No teachings in this category.</p>`;
 }
 async function deleteTeaching(id){
   if(!confirm('Delete this teaching?')) return;
-  await supabase.from('teachings').delete().eq('id',id);
+  await sb.from('teachings').delete().eq('id',id);
   teachings=teachings.filter(t=>t.id!==id);
   refreshTeachings();
 }
@@ -845,12 +876,12 @@ function renderReminders(){
       <div class="flex gap-12 items-center">
         <input type="checkbox" ${r.done?'checked':''} onchange="toggleReminder('${r.id}',this.checked)" style="width:18px;height:18px;cursor:pointer">
         <div style="flex:1">
-          <div style="font-weight:700;font-size:14px;${r.done?'text-decoration:line-through;color:var(--muted)':''}">${r.title}</div>
+          <div style="font-weight:700;font-size:14px;${r.done?'text-decoration:line-through;color:var(--muted)':''}">${esc(r.title)}</div>
           <div class="text-xs" style="color:var(--muted);margin-top:3px">
-            ${lg.name} · ${d.toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric'})} at ${d.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})}
-            ${r.location?` · ${r.location}`:''}
+            ${esc(lg.name)} · ${d.toLocaleDateString('en-PH',{weekday:'long',month:'short',day:'numeric'})} at ${d.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'})}
+            ${r.location?` · ${esc(r.location)}`:''}
           </div>
-          ${r.notes?`<div class="text-xs" style="margin-top:5px;background:var(--bg);padding:6px 8px;border-radius:5px">${r.notes}</div>`:''}
+          ${r.notes?`<div class="text-xs" style="margin-top:5px;background:var(--bg);padding:6px 8px;border-radius:5px">${esc(r.notes)}</div>`:''}
         </div>
         <button class="btn-icon btn-sm" onclick="deleteReminder('${r.id}')"><i class="ti ti-trash" style="color:var(--coral)"></i></button>
       </div>
@@ -858,12 +889,12 @@ function renderReminders(){
   }).join('');
 }
 async function toggleReminder(id,done){
-  await supabase.from('reminders').update({done}).eq('id',id);
+  await sb.from('reminders').update({done}).eq('id',id);
   const r=reminders.find(r=>r.id===id); if(r) r.done=done;
   renderReminders();
 }
 async function deleteReminder(id){
-  await supabase.from('reminders').delete().eq('id',id);
+  await sb.from('reminders').delete().eq('id',id);
   reminders=reminders.filter(r=>r.id!==id);
   renderReminders();
 }
@@ -874,7 +905,7 @@ async function deleteReminder(id){
 function renderAICoach(){
   document.getElementById('page-container').innerHTML=`
     <div class="card" style="margin-bottom:12px">
-      <div class="text-muted" style="margin-bottom:10px">Ask anything about your life group, member needs, follow-up strategies, or teaching approaches — grounded in JIL's values and pastoral heart. I have full context of your current data.</div>
+      <div class="text-muted" style="margin-bottom:10px">Ask anything about your life group, member needs, follow-up strategies, or teaching approaches — grounded in JIL's values and pastoral heart. I can see your group names and pipeline counts, not individual records.</div>
       <div id="ai-convo" style="min-height:60px;margin-bottom:10px"></div>
       <div class="flex gap-8">
         <input id="ai-input" placeholder="e.g. How should I approach a first-timer who missed 2 sessions?" style="flex:1" onkeydown="if(event.key==='Enter')askAI()">
@@ -897,24 +928,21 @@ async function askAI(){
   input.value='';
   const convo=document.getElementById('ai-convo');
   const counts=getPipelineCounts();
-  const ctx=`You are an AI pastoral coach for the JIL (Jesus Is Lord) Church Worldwide Ministry Information System. JIL is a Filipino full-Gospel evangelical church founded in 1978 by Bro. Eddie Villanueva, with members in 60+ countries. Its mission is to bring all peoples to the kingdom of the living God through the saving, healing, delivering, and transforming power of the Lord Jesus Christ. Core values: Passionate Love for God, Love and Compassion for Others, Integrity, Faithfulness, Excellence.
-Current data: ${members.length} members across ${lifegroups.length} life groups.
+  const ctx=`${members.length} members across ${lifegroups.length} life groups.
 Pipeline: Invites: ${counts.invite}, First Timers: ${counts.firsttimer}, Attendees: ${counts.attendee}, Members: ${counts.member}.
 Life groups: ${lifegroups.map(l=>l.name).join(', ')}.
-Leader category: ${userProfile?.category||'not set'}. Ministry: ${userProfile?.ministry||'not set'}.
-Status thresholds: First Timer = 1-3 attendances, Attendee = 4-13, Member = 14+.
-Be warm, hopeful, faith-centered, and encouraging — never judgmental or condemning. Speak with a pastoral heart rooted in Scripture. Be sensitive to both English and Filipino/Tagalog-speaking users. Offer to pray when relevant. Answer concisely and practically. Use bullet points when helpful.`;
-  convo.innerHTML+=`<div class="ai-msg user">${q}</div>
+Leader category: ${userProfile?.category||'not set'}. Ministry: ${userProfile?.ministry||'not set'}.`;
+  convo.innerHTML+=`<div class="ai-msg user">${esc(q)}</div>
     <div class="ai-msg bot thinking" id="ai-thinking">Thinking...</div>`;
   convo.scrollTop=convo.scrollHeight;
   try{
     // Calls the Supabase Edge Function (api key stays server-side)
-    const {data,error}=await supabase.functions.invoke('ai-coach',{
+    const {data,error}=await sb.functions.invoke('ai-coach',{
       body:{question:q,context:ctx}
     });
     const ans=data?.answer||'Unable to respond.';
     const el=document.getElementById('ai-thinking');
-    if(el){el.classList.remove('thinking');el.innerHTML=ans.replace(/\n/g,'<br>').replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>');}
+    if(el){el.classList.remove('thinking');el.innerHTML=esc(ans).replace(/\n/g,'<br>').replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>');}
     if(error) throw error;
   }catch(e){
     const el=document.getElementById('ai-thinking');
@@ -941,7 +969,7 @@ function renderAdminHub(){
     const s={invite:0,firsttimer:0,attendee:0,member:0};
     mems.forEach(m=>{const st=calcStatus(m.id);s[st]++;});
     return `<tr>
-      <td><strong>${lg.name}</strong><br><span class="text-xs" style="color:var(--muted)">${lg.day} · ${lg.time}</span></td>
+      <td><strong>${esc(lg.name)}</strong><br><span class="text-xs" style="color:var(--muted)">${esc(lg.day)} · ${esc(lg.time)}</span></td>
       <td>${mems.length}</td>
       <td>${s.invite}</td><td>${s.firsttimer}</td><td>${s.attendee}</td>
       <td><strong style="color:var(--sage)">${s.member}</strong></td>
@@ -951,7 +979,7 @@ function renderAdminHub(){
   document.getElementById('page-container').innerHTML=`
     <div class="stat-grid" style="margin-bottom:16px">
       <div class="stat-card"><div class="stat-label">Total Contacts</div><div class="stat-num">${total}</div><div class="stat-sub">Church-wide</div></div>
-      <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">14+ attendances</div></div>
+      <div class="stat-card"><div class="stat-label">Full Members</div><div class="stat-num">${counts.member}</div><div class="stat-sub">All 4 qualifications</div></div>
       <div class="stat-card"><div class="stat-label">Conversion Rate</div><div class="stat-num">${cvRate}%</div><div class="stat-sub">Invite → Member</div></div>
       <div class="stat-card"><div class="stat-label">Bible Studies</div><div class="stat-num">${bibleStudyLog.length}</div><div class="stat-sub">All time</div></div>
     </div>
@@ -1063,18 +1091,18 @@ function renderSettings(){
     <div class="card">
       <div class="card-header"><div class="card-title">Profile Information</div></div>
       <div class="form-grid-2">
-        <div class="form-row"><label>Full Name</label><input id="s-name" value="${u.name||''}"></div>
-        <div class="form-row"><label>Church Name</label><input id="s-church" value="${u.church||''}"></div>
-        <div class="form-row"><label>Designation</label><input id="s-desig" value="${u.designation||''}"></div>
-        <div class="form-row"><label>Role</label><input id="s-role" value="${u.role||''}"></div>
-        <div class="form-row"><label>Ministry</label><input id="s-ministry" value="${u.ministry||''}"></div>
-        <div class="form-row"><label>Category</label><input id="s-cat" value="${u.category||''}"></div>
+        <div class="form-row"><label>Full Name</label><input id="s-name" value="${esc(u.name||'')}"></div>
+        <div class="form-row"><label>Church Name</label><input id="s-church" value="${esc(u.church||'')}"></div>
+        <div class="form-row"><label>Designation</label><input id="s-desig" value="${esc(u.designation||'')}"></div>
+        <div class="form-row"><label>Role</label><input id="s-role" value="${esc(u.role||'')}"></div>
+        <div class="form-row"><label>Ministry</label><input id="s-ministry" value="${esc(u.ministry||'')}"></div>
+        <div class="form-row"><label>Category</label><input id="s-cat" value="${esc(u.category||'')}"></div>
       </div>
       <button class="btn btn-primary" onclick="saveSettings()">Save Changes</button>
     </div>
     <div class="card">
       <div class="card-header"><div class="card-title">Account</div></div>
-      <div class="text-muted" style="margin-bottom:12px">Signed in as: ${currentUser?.email||''}</div>
+      <div class="text-muted" style="margin-bottom:12px">Signed in as: ${esc(currentUser?.email||'')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-outline" onclick="exportFullData()"><i class="ti ti-download"></i> Export Data</button>
         <button class="btn btn-danger" onclick="doLogout()"><i class="ti ti-logout"></i> Sign Out</button>
@@ -1100,7 +1128,7 @@ async function saveSettings(){
     ministry:document.getElementById('s-ministry').value,
     category:document.getElementById('s-cat').value,
   };
-  const {error}=await supabase.from('profiles').update(updates).eq('id',currentUser.id);
+  const {error}=await sb.from('profiles').update(updates).eq('id',currentUser.id);
   if(error){toast('Error: '+error.message);return;}
   Object.assign(userProfile,updates);
   updateSidebarUser(); toast('Settings saved ✓');
@@ -1133,7 +1161,7 @@ function closeModal(){
 }
 
 function openAddMemberModal(lgId){
-  const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===lgId?'selected':''}>${l.name}</option>`).join('');
+  const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===lgId?'selected':''}>${esc(l.name)}</option>`).join('');
   openModal(`
     <h3>Add Member</h3>
     <div class="form-grid-2">
@@ -1143,6 +1171,10 @@ function openAddMemberModal(lgId){
     <div class="form-grid-2">
       <div class="form-row"><label>Birthdate</label><input id="am-bdate" type="date" oninput="suggestCategory(this.value,'am-cat')"></div>
       <div class="form-row"><label>Life Group *</label><select id="am-lg">${lgOpts}</select></div>
+    </div>
+    <div class="form-row"><label>Membership qualifications</label>
+      <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-christ"  style="width:16px;height:16px"> Accepted Christ</label>
+      <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="am-baptized"  style="width:16px;height:16px"> Water baptized</label>
     </div>
     <div class="form-row"><label>Key Observations / Current Struggles</label><textarea id="am-obs" rows="3" placeholder="e.g. Going through a difficult season, needs pastoral care..."></textarea></div>
     <div class="form-grid-2">
@@ -1177,7 +1209,7 @@ async function saveMember(){
   if(!name){toast('Name is required');return;}
   const lgId=document.getElementById('am-lg').value;
   const type=document.getElementById('am-type').value;
-  const {data,error}=await supabase.from('members').insert({
+  const {data,error}=await sb.from('members').insert({
     name, phone:document.getElementById('am-phone').value,
     birthdate:document.getElementById('am-bdate').value||null,
     lifegroup_id:lgId,
@@ -1186,6 +1218,8 @@ async function saveMember(){
     lg_only:type==='lgOnly', ws_only:type==='wsOnly', lg_and_ws:type==='lgAndWs',
     category:document.getElementById('am-cat').value||null,
     ws_invited:false,
+    accepted_christ:document.getElementById('am-christ').checked,
+    water_baptized:document.getElementById('am-baptized').checked,
   }).select().single();
   if(error){toast('Error: '+error.message);return;}
   members.push(data); closeModal();
@@ -1197,22 +1231,27 @@ async function saveMember(){
 
 function openMemberDetail(mid){
   const m=members.find(x=>x.id===mid); if(!m) return;
-  const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===m.lifegroup_id?'selected':''}>${l.name}</option>`).join('');
-  const total=getTotalAtt(mid); const status=calcStatus(mid);
+  const lgOpts=lifegroups.map(l=>`<option value="${l.id}" ${l.id===m.lifegroup_id?'selected':''}>${esc(l.name)}</option>`).join('');
+  const total=getTotalAtt(mid); const info=stageInfo(mid); const status=info.status;
   openModal(`
-    <h3>${m.name}</h3>
+    <h3>${esc(m.name)}</h3>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">${statusBadge(status)} ${serviceBadge(m)} <span class="badge" style="background:var(--bg);color:var(--muted)">${total} attendance</span></div>
     <div class="form-grid-2">
-      <div class="form-row"><label>Full Name</label><input id="ed-name" value="${m.name}"></div>
-      <div class="form-row"><label>Phone</label><input id="ed-phone" value="${m.phone||''}"></div>
+      <div class="form-row"><label>Full Name</label><input id="ed-name" value="${esc(m.name)}"></div>
+      <div class="form-row"><label>Phone</label><input id="ed-phone" value="${esc(m.phone||'')}"></div>
     </div>
     <div class="form-grid-2">
-      <div class="form-row"><label>Birthdate</label><input id="ed-bdate" type="date" value="${m.birthdate||''}" oninput="suggestCategory(this.value,'ed-cat')"></div>
+      <div class="form-row"><label>Birthdate</label><input id="ed-bdate" type="date" value="${esc(m.birthdate||'')}" oninput="suggestCategory(this.value,'ed-cat')"></div>
       <div class="form-row"><label>Life Group</label><select id="ed-lg">${lgOpts}</select></div>
     </div>
-    <div class="form-row"><label>Key Observations / Struggles</label><textarea id="ed-obs" rows="3">${m.observation||''}</textarea></div>
+    <div class="text-xs" style="color:var(--muted);margin-bottom:10px">Last 6 months: ${info.weeks} weeks attended (14 needed), ${info.rate}% attendance (60% needed).${info.missing.length?' Still needed: '+info.missing.join(', ')+'.':' All qualifications met.'}</div>
+    <div class="form-row"><label>Membership qualifications</label>
+      <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="ed-christ" ${m.accepted_christ?'checked':''} style="width:16px;height:16px"> Accepted Christ</label>
+      <label style="display:flex;gap:8px;font-weight:400;margin:6px 0"><input type="checkbox" id="ed-baptized" ${m.water_baptized?'checked':''} style="width:16px;height:16px"> Water baptized</label>
+    </div>
+    <div class="form-row"><label>Key Observations / Struggles</label><textarea id="ed-obs" rows="3">${esc(m.observation||'')}</textarea></div>
     <div class="form-grid-2">
-      <div class="form-row"><label>Follow-Up Date</label><input id="ed-fu" type="date" value="${m.follow_up_date||''}"></div>
+      <div class="form-row"><label>Follow-Up Date</label><input id="ed-fu" type="date" value="${esc(m.follow_up_date||'')}"></div>
       <div class="form-row"><label>Service Type</label>
         <select id="ed-type">
           <option value="">Not Set</option>
@@ -1244,7 +1283,7 @@ function openMemberDetail(mid){
     </div>
     <div class="form-row" id="ws-date-row" style="${m.ws_invited?'':'display:none'}">
       <label>WS Invite Date</label>
-      <input id="ed-wsdate" type="date" value="${m.ws_invite_date||''}">
+      <input id="ed-wsdate" type="date" value="${esc(m.ws_invite_date||'')}">
     </div>
     <script>document.getElementById('ed-wsinv')?.addEventListener('change',function(){document.getElementById('ws-date-row').style.display=this.checked?'':'none';})<\/script>
     <div style="display:flex;gap:8px;margin-top:8px">
@@ -1268,8 +1307,10 @@ async function updateMember(mid){
     category:document.getElementById('ed-cat').value||null,
     ws_invited:document.getElementById('ed-wsinv')?.checked||false,
     ws_invite_date:document.getElementById('ed-wsdate')?.value||null,
+    accepted_christ:document.getElementById('ed-christ').checked,
+    water_baptized:document.getElementById('ed-baptized').checked,
   };
-  const {error}=await supabase.from('members').update(updates).eq('id',mid);
+  const {error}=await sb.from('members').update(updates).eq('id',mid);
   if(error){toast('Error: '+error.message);return;}
   const m=members.find(x=>x.id===mid); if(m) Object.assign(m,updates);
   closeModal(); toast('Saved ✓');
@@ -1280,8 +1321,8 @@ async function updateMember(mid){
 
 async function deleteMember(mid){
   if(!confirm('Remove this member? Their attendance records will also be deleted.')) return;
-  await supabase.from('attendance').delete().eq('member_id',mid);
-  await supabase.from('members').delete().eq('id',mid);
+  await sb.from('attendance').delete().eq('member_id',mid);
+  await sb.from('members').delete().eq('id',mid);
   members=members.filter(m=>m.id!==mid); delete attendance[mid];
   closeModal(); toast('Member removed');
   if(currentPage==='lifegroups') renderLifeGroups();
@@ -1308,7 +1349,7 @@ function openAddLGModal(){
 async function saveLG(){
   const name=document.getElementById('lg-name').value.trim();
   if(!name){toast('Name required');return;}
-  const {data,error}=await supabase.from('lifegroups').insert({
+  const {data,error}=await sb.from('lifegroups').insert({
     name, leader_id:currentUser.id,
     day:document.getElementById('lg-day').value,
     time:document.getElementById('lg-time').value,
@@ -1342,7 +1383,7 @@ function openAddTeachingModal(){
 async function saveTeaching(){
   const title=document.getElementById('tc-title').value.trim();
   if(!title){toast('Title required');return;}
-  const {data,error}=await supabase.from('teachings').insert({
+  const {data,error}=await sb.from('teachings').insert({
     title, leader_id:currentUser.id,
     category:document.getElementById('tc-cat').value,
     stage:document.getElementById('tc-stage').value,
@@ -1355,7 +1396,7 @@ async function saveTeaching(){
 }
 
 function openAddReminderModal(){
-  const lgOpts=lifegroups.map(l=>`<option value="${l.id}">${l.name}</option>`).join('');
+  const lgOpts=lifegroups.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('');
   openModal(`
     <h3>Add Reminder</h3>
     <div class="form-row"><label>Title *</label><input id="rm-title" placeholder="e.g. Wednesday Bible Study"></div>
@@ -1373,7 +1414,7 @@ function openAddReminderModal(){
 async function saveReminder(){
   const title=document.getElementById('rm-title').value.trim();
   if(!title){toast('Title required');return;}
-  const {data,error}=await supabase.from('reminders').insert({
+  const {data,error}=await sb.from('reminders').insert({
     title, leader_id:currentUser.id,
     lifegroup_id:document.getElementById('rm-lg').value,
     datetime:document.getElementById('rm-dt').value,
@@ -1387,7 +1428,7 @@ async function saveReminder(){
 }
 
 function openLogBSModal(){
-  const lgOpts=lifegroups.map(l=>`<option value="${l.id}">${l.name}</option>`).join('');
+  const lgOpts=lifegroups.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('');
   openModal(`
     <h3>Log Bible Study Session</h3>
     <div class="form-grid-2">
@@ -1402,7 +1443,7 @@ function openLogBSModal(){
     </div>`);
 }
 async function saveBS(){
-  const {data,error}=await supabase.from('bible_study_log').insert({
+  const {data,error}=await sb.from('bible_study_log').insert({
     lifegroup_id:document.getElementById('bs-lg').value,
     leader_id:currentUser.id,
     date:document.getElementById('bs-date').value,
@@ -1418,25 +1459,25 @@ async function saveBS(){
 // INIT
 // ══════════════════════════════════════════════════════════
 async function init(){
-  if(!supabase){
+  if(!sb){
     document.getElementById('auth-screen').innerHTML=`<div style="color:#fff;text-align:center;padding:40px;font-family:sans-serif">
       <h2 style="margin-bottom:12px">⚠️ Configuration Required</h2>
       <p>Please edit <code>config.js</code> and add your Supabase URL and API key.<br>See the README for instructions.</p>
     </div>`;
     return;
   }
-  const {data:{session}}=await supabase.auth.getSession();
+  const {data:{session}}=await sb.auth.getSession();
   if(session){
     currentUser=session.user;
     window.rbac=new RBACService();
-    await window.rbac.loadUserRole(supabase,session.user.id);
-    const {data:profile}=await supabase.from('profiles').select('*').eq('id',session.user.id).single();
+    await window.rbac.loadUserRole(sb,session.user.id);
+    const {data:profile}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
     if(profile){ userProfile=profile; await loadAllData(); launchApp(); }
     else showScreen('onboard');
   } else {
     showScreen('auth');
   }
-  supabase.auth.onAuthStateChange(async(event,session)=>{
+  sb.auth.onAuthStateChange(async(event,session)=>{
     if(event==='SIGNED_OUT'){ showScreen('auth'); }
   });
 }

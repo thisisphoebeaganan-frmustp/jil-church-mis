@@ -253,6 +253,12 @@ table.data-table tr:hover td{background:#fafaf8}
   .pip-num{font-size:18px}
 }
 @media(min-width:768px){.modal-handle{display:none}}
+.num-table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.num-table th,.num-table td{padding:6px 2px;border-bottom:1px solid var(--border);text-align:center}
+.num-table thead th{font-size:10px;color:var(--muted)}
+.num-table tbody th{text-align:left;font-size:11px;width:30%}
+.num-table tr.total th,.num-table tr.total td{font-weight:700;color:var(--navy);background:var(--gold-light)}
+.people-table{min-width:1000px}
 </style>
 </head>
 <body>
@@ -424,9 +430,9 @@ table.data-table tr:hover td{background:#fafaf8}
   <nav class="bottom-nav">
     <div class="bottom-nav-inner">
       <button class="bnav-item active" data-page="dashboard" onclick="showPage('dashboard')"><i class="ti ti-layout-dashboard"></i><span>Home</span></button>
-      <button class="bnav-item" data-page="lifegroups" onclick="showPage('lifegroups')"><i class="ti ti-users-group"></i><span>Groups</span></button>
+      <button class="bnav-item" data-page="church-Barra" onclick="showPage('church-Barra')"><i class="ti ti-building-church"></i><span>Barra</span></button>
+      <button class="bnav-item" data-page="church-Alubijid" onclick="showPage('church-Alubijid')"><i class="ti ti-building-church"></i><span>Alubijid</span></button>
       <button class="bnav-item" data-page="attendance" onclick="showPage('attendance')"><i class="ti ti-calendar-check"></i><span>Attend.</span></button>
-      <button class="bnav-item" data-page="teachings" onclick="showPage('teachings')"><i class="ti ti-book"></i><span>Teach</span></button>
       <button class="bnav-item" data-page="admin-hub" onclick="showPage('admin-hub')"><i class="ti ti-chart-bar"></i><span>Admin</span></button>
     </div>
   </nav>
@@ -446,7 +452,10 @@ table.data-table tr:hover td{background:#fafaf8}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="/config.js"></script>
 <script src="/rbac.js"></script>
+<script src="/stage.js"></script>
+<script src="/people.js"></script>
 <script src="/app.js"></script>
+<script src="/people-ui.js"></script>
 <script>
   if('serviceWorker' in navigator){
     window.addEventListener('load',()=>{
