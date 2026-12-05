@@ -2,8 +2,18 @@
 const view={dash:'overview',hub:'year'};
 const tabs=(list,current,pick)=>`<div class="tab-row" role="tablist">${list.map(([k,label])=>`<div class="tab ${k===current?'active':''}" role="tab" onclick="${pick}('${k}')">${label}</div>`).join('')}</div>`;
 const pageHead=(title,text)=>`<div class="page-head"><h1>${title}</h1><p>${text}</p></div>`;
-function pickDash(k){view.dash=k;renderDashboard();}
-function pickHub(k){view.hub=k;renderAdminHub();}
+function pickDash(k){view.dash=k;renderDashboard();remember();}
+function pickHub(k){view.hub=k;renderAdminHub();remember();}
+
+// What is open on the current page, kept in the browser history so Back returns to it
+const snapshot=()=>({lv:{...leaderView},dash:view.dash,hub:view.hub,tab:peopleView.tab});
+function remember(){
+  if(history.state?.page===currentPage) history.replaceState({...history.state,snap:snapshot()},'');
+}
+function restore(s){
+  if(!s) return;
+  Object.assign(leaderView,s.lv); view.dash=s.dash; view.hub=s.hub; peopleView.tab=s.tab;
+}
 
 // ── Leader photos and contact details ──
 const safePhoto=p=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p||'')?p:'';

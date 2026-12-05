@@ -367,8 +367,9 @@ function launchApp(){
   buildNav();
   updateTopbar();
   // After a refresh, stay on the page you were on
-  const last=location.hash.slice(1);
-  showPage(PAGE_TITLES[last]?last:'dashboard');
+  const last=location.hash.slice(1), kept=history.state?.page===last;
+  if(kept) restore(history.state.snap);
+  showPage(PAGE_TITLES[last]?last:'dashboard',kept);
 }
 
 function updateBackButtons(){
@@ -376,8 +377,14 @@ function updateBackButtons(){
 }
 window.addEventListener('popstate',e=>{
   if(!currentUser||!e.state?.page) return;
-  closeModal(); closeDrawer();
-  if(e.state.lv) Object.assign(leaderView,e.state.lv);
+  // With a pop-up open, Back only closes it and stays on this page
+  if(!document.getElementById('modal-overlay').classList.contains('hidden')){
+    closeModal();
+    history.pushState({page:currentPage,depth:(e.state.depth??0)+1,snap:snapshot()},'','#'+currentPage);
+    updateBackButtons(); return;
+  }
+  closeDrawer();
+  restore(e.state.snap);
   showPage(e.state.page,true);
 });
 
@@ -469,6 +476,8 @@ function showPage(id,fromHistory){
   // Remember pages so Back returns to the previous one
   if(!fromHistory&&history.state?.page!==id)
     history[history.state?.page?'pushState':'replaceState']({page:id,depth:(history.state?.depth??-1)+1},'','#'+id);
+  // Opening Leaders afresh starts at the list; Back and refresh restore what was open
+  if(!fromHistory&&id==='leaders') Object.assign(leaderView,{leader:'',group:''});
   currentPage=id;
   updateBackButtons();
   setActiveNav(id);
@@ -495,6 +504,7 @@ function showPage(id,fromHistory){
   };
   const container=document.getElementById('page-container');
   if(container && pages[id]) { container.innerHTML=''; pages[id](); }
+  remember();
 }
 
 // ══════════════════════════════════════════════════════════
