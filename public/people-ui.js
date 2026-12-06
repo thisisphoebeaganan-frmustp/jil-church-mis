@@ -1,7 +1,7 @@
 // Screens for the two church databases. Uses sb, esc, toast, openModal, closeModal from app.js.
 let people = [], peopleError = '';
 let wsRows = [], wsError = '', wsPresent = {}, wsCounts = {}; // wsPresent: {date: Set of person ids}
-const peopleView = { search: '', category: '', status: '', standing: '', delisted: false, tab: 'sunday', date: '', group: 'ws' };
+const peopleView = { search: '', category: '', status: '', standing: '', delisted: false, tab: 'sunday', date: '', group: 'all' };
 
 async function loadPeople(){
   const rows=[]; peopleError='';
@@ -107,12 +107,19 @@ function renderChurch(church){
 }
 
 const WS_GROUPS={
+  all:['Everyone (members, attendees, first timers)',()=>true],
   ws:['Worship service (WSAM/LGAM + WSAM)',p=>p.status==='WSAM/LGAM'||p.status==='WSAM'],
   'WSAM/LGAM':['WSAM/LGAM only',p=>p.status==='WSAM/LGAM'],
   WSAM:['WSAM only',p=>p.status==='WSAM'],
-  new:['First timers and attendees',p=>standingOf(p)!=='Member'],
-  all:['Everyone',()=>true]};
+  new:['First timers and attendees',p=>standingOf(p)!=='Member']};
 
+// What a first timer or attendee needs to reach the next status
+function nextStep(p){
+  const n=wsCounts[p.id]||0, s=standingOf(p);
+  if(s==='First Timer') return ` · ${Math.max(4-n,0)} more to Attendee`;
+  if(s==='Attendee') return ` · ${Math.max(14-n,0)} more to Member`;
+  return '';
+}
 function renderSunday(church){
   const body=document.getElementById('church-body');
   const dates=People.sundays().reverse();
@@ -130,7 +137,7 @@ function renderSunday(church){
     return `<div class="card ws-cat" style="margin-bottom:10px;padding:10px 14px">
       <div class="card-title" style="margin-bottom:4px">${c} · ${list.filter(p=>present.has(p.id)).length} of ${list.length} present</div>
       ${list.map(p=>`<label class="ws-row"><input type="checkbox" data-id="${p.id}" ${present.has(p.id)?'checked':''} onchange="toggleWorship('${church}',this)">
-        <span style="flex:1">${esc(fullName(p))}${originHTML(p)}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays in total · this month ${inMonth[p.id]?.present||0}/${month.sundays}</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
+        <span style="flex:1">${esc(fullName(p))}${originHTML(p)}<span class="text-xs text-muted" style="display:block">${wsCounts[p.id]||0} Sundays in total · this month ${inMonth[p.id]?.present||0}/${month.sundays}${nextStep(p)}</span></span>${standingBadge(standingOf(p))}</label>`).join('')}
     </div>`;
   }).join('');
   const total=all.filter(p=>present.has(p.id)).length;
@@ -229,7 +236,7 @@ function fiscalHubHTML(){
   </div>`;
 }
 function editSunday(d){
-  peopleView.tab='sunday'; peopleView.date=d; peopleView.group='ws';
+  peopleView.tab='sunday'; peopleView.date=d; peopleView.group='all';
   showPage('church-'+fyView.church);
 }
 
