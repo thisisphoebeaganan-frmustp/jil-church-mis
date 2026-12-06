@@ -159,6 +159,79 @@
     ['B52', 'Persons evangelized'], ['B53', 'Persons discipled'], ['B54', 'Persons water baptized'],
     ['C37', 'New churches to be planted (target)'], ['D41', 'Increase in cities / towns (target)'], ['D42', 'Increase in barangays (target)']];
 
+
+  // ── Progress tracker ── CHURCH TARGET sheet formulas (column C = this fiscal year's annual target)
+  function targetCalc(T) {
+    const B = r => T['B' + r] || 0, n = k => T[k] || 0, C = {};
+    C[12] = B(12) * 1.1;
+    C[13] = C[12] * 0.8 < B(13) ? B(13) * 1.1 : C[12] * 0.8;
+    C[19] = C[13] * 0.8;
+    C[20] = (C[13] - B(13)) * 2;
+    C[22] = C[12] / 10 < B(22) ? B(22) * 1.1 : C[12] / 10;
+    C[23] = C[22];
+    C[24] = C[22] * 7 < B(24) ? B(24) * 1.1 : C[22] * 7;
+    C[25] = C[24] * 0.8 < B(25) ? B(25) * 1.1 : C[24] * 0.8;
+    C[18] = B(18) + n('C37'); C[36] = B(36) + n('C37'); C[39] = C[36];
+    C[41] = B(41) + n('D41'); C[42] = B(42) + n('D42');
+    C[32] = C[23] - B(23); C[31] = C[32] * 1.1; C[30] = C[31] * 1.1; C[29] = C[30] * 1.1; C[28] = C[29] * 1.1;
+    C[33] = C[32] * 0.8; C[34] = C[33] * 0.8;
+    C[47] = C[13] * 0.25 < B(47) ? B(47) * 1.1 : C[13] * 0.25;
+    C[49] = B(49) * 1.06; C[50] = B(50) * 1.06;
+    C[51] = C[13] * 0.6 < B(51) ? B(51) * 1.1 : C[13] * 0.6;
+    const d12 = C[12] - B(12);
+    C[52] = d12 * 2; C[53] = d12 * 0.5; C[54] = C[53] * 0.5;
+    return C;
+  }
+  const sumCells = (c, cs) => cs.reduce((a, k) => a + (c[k] || 0), 0);
+  const rowSum = (c, r, col = ['D', 'E', 'F', 'G', 'H', 'I']) => sumCells(c, col.map(k => k + r));
+  const range = (col, r, n = 5) => Array.from({ length: n }, (_, i) => col + (r + i));
+  // [group, label, target row, how the year so far is worked out, kind, money]
+  // last = latest month (as the quarter sheet does), sum = all months added, avg = average of the months
+  const PROGRESS = [
+    ['Membership', 'Category 1 members', 12, c => sumCells(c, range('D', 16)), 'last'],
+    ['Membership', 'Category 2 members', 13, c => sumCells(c, range('D', 24)), 'last'],
+    ['Worship', 'Worship & healing services', 18, c => (c.I9 || 0) + (c.I10 || 0) + (c.I11 || 0), 'last'],
+    ['Worship', 'Worship attendance (average)', 19, c => sumCells(c, [...range('D', 35), ...range('D', 49)]), 'avg'],
+    ['Worship', 'First timers', 20, c => sumCells(c, [...range('H', 35), ...range('H', 49)]), 'sum'],
+    ['Life Groups', 'Life Groups', 22, c => rowSum(c, 108), 'last'],
+    ['Life Groups', 'Life Group leaders', 23, c => rowSum(c, 109), 'last'],
+    ['Life Groups', 'Life Group membership', 24, c => rowSum(c, 111), 'last'],
+    ['Life Groups', 'Life Group attendance (average)', 25, c => rowSum(c, 112), 'avg'],
+    ['Trainings', 'Pre-Encounter graduates', 28, c => rowSum(c, 98, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'Encounter graduates', 29, c => rowSum(c, 99, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'Post-Encounter graduates', 30, c => rowSum(c, 100, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'SOL 1 graduates', 31, c => rowSum(c, 101, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'SOL 2 graduates', 32, c => rowSum(c, 102, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'Re-Encounter graduates', 33, c => rowSum(c, 103, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Trainings', 'SOL 3 graduates', 34, c => rowSum(c, 104, ['D', 'E', 'F', 'G', 'H']), 'sum'],
+    ['Leadership', 'Pastors and coordinators', 39, c => (c['Q:95'] || 0) + (c['Q:96'] || 0), 'last'],
+    ['Leadership', 'Total workers', 47, c => sumCells(c, ['D81', 'D82', 'H81', 'H82', 'D84']), 'last'],
+    ['Finances', 'Tithes and offerings (₱)', 49, c => (c.D87 || 0) + (c.D88 || 0), 'sum', true],
+    ['Finances', 'Mission offerings (₱)', 50, c => c.D91 || 0, 'sum', true],
+    ['Finances', 'Tithers (average)', 51, c => c.D94 || 0, 'avg'],
+    ['Evangelism', 'Persons evangelized', 52, c => (c.D72 || 0) + (c.D73 || 0) + sumCells(c, [...range('H', 35), ...range('H', 49)]), 'sum'],
+    ['Evangelism', 'Persons discipled', 53, c => c.H72 || 0, 'sum'],
+    ['Evangelism', 'Persons water baptized', 54, c => c.L72 || 0, 'sum'],
+    ['Reached areas', 'Cities / towns reached', 41, c => c.D10 || 0, 'last'],
+    ['Reached areas', 'Barangays reached', 42, c => c.D9 || 0, 'last'],
+  ];
+  // Months that have any numbers (typed in or from Sunday records); the year so far is worked out from these.
+  function progress(ctx, months) {
+    const T = (ctx.inputs && ctx.inputs.TARGET) || {}, C = targetCalc(T), used = [], list = [];
+    for (const m of months) {
+      const mc = monthCalc(ctx, m), typed = (ctx.inputs && ctx.inputs[m]) || {};
+      if (Object.keys(typed).length || mc.detail.sundays.length) { const cells = { ...mc.cells }; for (const k in typed) if (k.startsWith('Q:')) cells[k] = typed[k]; used.push({ m, cells }); }
+    }
+    for (const [group, label, row, fn, kind, money] of PROGRESS) {
+      const vals = used.map(u => fn(u.cells));
+      const done = !vals.length ? 0 : kind === 'sum' ? vals.reduce((a, b) => a + b, 0) : kind === 'avg' ? vals.reduce((a, b) => a + b, 0) / vals.length : vals[vals.length - 1];
+      const last = T['B' + row], target = C[row] || 0;
+      list.push({ group, label, row, money: !!money, last: last === undefined ? null : last, target, done,
+        pct: target > 0 ? done / target * 100 : null, left: Math.max(target - done, 0) });
+    }
+    return { rows: list, months: used.map(u => u.m) };
+  }
+
   const FIRST_QUARTER = ['2026-09', '2026-10', '2026-11'];
   const SHEETS = { '2026-09': 'SEPTEMBER ', '2026-10': 'OCTOBER', '2026-11': 'NOVEMBER' };
 
@@ -226,6 +299,6 @@
   }
 
   const api = { CATS, AGES, NETWORKS, MINISTRIES, LEVELS, SECTIONS, QUARTER_FIELDS, TARGET_FIELDS, FIRST_QUARTER, SHEETS, KEYS, MONTH_NAMES,
-    ageGroup, statusAt, monthCalc, buildQuarter, localDate, sum5 };
+    ageGroup, statusAt, monthCalc, buildQuarter, localDate, sum5, targetCalc, progress, PROGRESS };
   if (typeof module !== 'undefined') module.exports = api; else root.Report = api;
 })(typeof self !== 'undefined' ? self : this);

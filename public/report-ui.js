@@ -1,6 +1,6 @@
 // Church Development Network (ministries) and the status Reports screen. Loaded after ui.js.
 // Uses sb, esc, toast, openModal, closeModal, people, wsRows, members, attendance, pageHead, tabs from the other files.
-const reportView = { church: 'Barra', month: '2026-09', tab: 'month', ministryChurch: 'Barra' };
+const reportView = { church: 'Barra', month: '2026-09', tab: 'progress', ministryChurch: 'Barra' };
 let reportInputs = {}, reportError = ''; // {church: {period: {key: value}}}
 
 async function loadReportInputs() {
@@ -90,11 +90,47 @@ function renderReports() {
   c.innerHTML = pageHead('Status Reports', 'Monthly status report numbers and the First Quarter export.') +
     (reportError ? `<p class="text-muted">Could not load report numbers: ${esc(reportError)}. Run migration 011 first.</p>` : '') +
     `<div class="chip-row">${chips}</div>` +
-    tabs([['month', 'Month'], ['targets', 'Previous year & targets'], ['export', 'Quarter export']], reportView.tab, 'pickReportTab') +
-    `<div id="rp-body">${reportView.tab === 'month' ? monthHTML(church) : reportView.tab === 'targets' ? targetsHTML(church) : exportHTML(church)}</div>`;
+    tabs([['progress', 'Progress'], ['month', 'Month'], ['targets', 'Last year & targets'], ['export', 'Quarter export']], reportView.tab, 'pickReportTab') +
+    `<div id="rp-body">${reportView.tab === 'progress' ? progressHTML(church) : reportView.tab === 'month' ? monthHTML(church) : reportView.tab === 'targets' ? targetsHTML(church) : exportHTML(church)}</div>`;
   remember();
 }
 function pickReportTab(k) { reportView.tab = k; renderReports(); }
+
+
+// ───────────── Progress tracker ─────────────
+function progressHTML(church) {
+  const ctx = reportCtx(church), p = Report.progress(ctx, FY_MONTHS);
+  const hasTargets = Object.keys(inputsOf(church).TARGET || {}).length > 0;
+  if (!hasTargets) return '<div class="card">Enter last year\'s accomplishments under <strong>Last year &amp; targets</strong> first. The targets are worked out from them.</div>';
+  const now = new Date(), elapsed = Math.min(100, Math.max(0, ((now.getFullYear() - 2026) * 12 + now.getMonth() - 8 + now.getDate() / 31) / 12 * 100));
+  const counted = p.rows.filter(r => r.pct !== null);
+  const overall = counted.length ? counted.reduce((a, r) => a + Math.min(r.pct, 100), 0) / counted.length : 0;
+  const done = counted.filter(r => r.pct >= 100).length;
+  const num = (r, v) => r.money ? '₱' + fmt(Math.round(v)) : fmt(Math.round(v * 10) / 10);
+  const colour = pc => pc >= 100 ? 'var(--sage)' : pc >= elapsed ? 'var(--navy-light)' : 'var(--amber)';
+  const groups = [...new Set(p.rows.map(r => r.group))];
+  return `<div class="card" style="margin-bottom:12px">
+      <div class="card-title">FY 2026–2027 · JIL ${church}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:8px 0">
+        <div><div class="stat-num">${Math.round(overall)}%</div><div class="text-xs text-muted">average of all targets</div></div>
+        <div><div class="stat-num">${done}<span class="text-sm text-muted"> / ${counted.length}</span></div><div class="text-xs text-muted">targets reached</div></div>
+        <div><div class="stat-num">${Math.round(elapsed)}%</div><div class="text-xs text-muted">of the fiscal year gone</div></div>
+      </div>
+      <p class="text-xs text-muted">Counted from ${p.months.length ? p.months.map(monthLabel).join(', ') : 'no months yet'}. A bar in amber is behind where the year should be; blue is on pace; green means the yearly target is reached.</p></div>` +
+    groups.map(g => `<div class="card" style="margin-bottom:12px"><div class="card-title">${g}</div>` + p.rows.filter(r => r.group === g).map(r => {
+      const pc = r.pct === null ? 0 : r.pct;
+      return `<div style="padding:10px 0;border-top:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;gap:8px"><span class="fw-600">${r.label}</span><span class="fw-700" style="color:${colour(pc)}">${r.pct === null ? '—' : Math.round(pc) + '%'}</span></div>
+        <div style="background:var(--border);border-radius:6px;height:10px;margin:6px 0;position:relative;overflow:hidden"><div style="width:${Math.min(pc, 100)}%;height:100%;background:${colour(pc)}"></div>
+          <div style="position:absolute;left:${elapsed}%;top:0;bottom:0;width:2px;background:var(--text)"></div></div>
+        <div class="text-xs text-muted" style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">
+          <span>Last year<br><strong style="color:var(--text)">${r.last === null ? '—' : num(r, r.last)}</strong></span>
+          <span>Target<br><strong style="color:var(--text)">${num(r, r.target)}</strong></span>
+          <span>Done<br><strong style="color:var(--text)">${num(r, r.done)}</strong></span>
+          <span>Still needed<br><strong style="color:var(--text)">${num(r, r.left)}</strong></span></div></div>`;
+    }).join('') + '</div>').join('') +
+    `<p class="text-xs text-muted">Target = this fiscal year's annual target from your CHURCH TARGET sheet. "Done" follows the quarter sheet: membership, Life Groups, workers and areas use the latest month; attendance and tithers are averages; first timers, trainings, finances and evangelism are added up. The black marker shows how far through the fiscal year we are.</p>`;
+}
 
 function monthHTML(church) {
   const m = reportView.month, calc = Report.monthCalc(reportCtx(church), m), cells = calc.cells, typed = inputsOf(church)[m] || {};
