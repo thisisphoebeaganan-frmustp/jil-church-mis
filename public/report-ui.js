@@ -190,7 +190,7 @@ async function exportQuarter() {
     for (const n of Report.NETWORKS) for (const [label] of n.list) churchPeople(church).filter(p => !p.delisted_at && p.ministry === label)
       .sort((a, b) => Report.LEVELS.indexOf(a.membership_level) - Report.LEVELS.indexOf(b.membership_level) || a.surname.localeCompare(b.surname))
       .forEach(p => roster.push([n.name, label, p.membership_level || '', p.surname, p.name]));
-    const buf = await Report.buildQuarter(ExcelJS, tpl, { church, pastor: church === 'Barra' ? 'PTR. RENATO AGANAN' : '', months, inputs: ctx.inputs, targets: inputsOf(church).TARGET, roster });
+    const buf = await Report.buildQuarter(ExcelJS, tpl, { church, pastor: { Barra: 'PTR. RENATO AGANAN', Alubijid: 'PTR. CYNTHIA AGANAN' }[church] || '', months, inputs: ctx.inputs, targets: inputsOf(church).TARGET, roster });
     const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const a = document.createElement('a'); a.href = url; a.download = `JIL ${church} F1Q 2026 Status Report.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
