@@ -301,7 +301,7 @@ function defaultTeachings(){
 // DATA LOADING
 // ══════════════════════════════════════════════════════════
 async function loadAllData(){
-  await Promise.all([loadPeople(),loadLeaders()]);
+  await Promise.all([loadPeople(),loadLeaders(),loadReportInputs()]);
   const uid=currentUser.id;
   const isAdmin=isAdminLevel()||isSuperAdmin(); // level 2+ sees all groups
 
@@ -425,6 +425,8 @@ const NAV_ITEMS = [
   {section:'Admin', items:[
     {id:'admin-hub',icon:'ti-chart-bar',label:'Admin Hub'},
     {id:'leaders',icon:'ti-users',label:'Life Group Leaders'},
+    {id:'ministries',icon:'ti-hierarchy-2',label:'Ministries'},
+    {id:'reports',icon:'ti-file-spreadsheet',label:'Status Reports'},
     {id:'settings',icon:'ti-settings',label:'Settings'},
   ]},
 ];
@@ -469,7 +471,7 @@ const PAGE_TITLES = {
   'church-Barra':'JIL Barra', 'church-Alubijid':'JIL Alubijid',
   dashboard:'Dashboard', lifegroups:'Life Groups', members:'All Members',
   attendance:'Attendance', teachings:'Teaching Library', reminders:'Reminders',
-  'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', leaders:'Life Group Leaders', settings:'Settings',
+  'ai-coach':'AI Pastor Coach', 'admin-hub':'Admin Hub', leaders:'Life Group Leaders', ministries:'Church Development Network', reports:'Status Reports', settings:'Settings',
 };
 
 function showPage(id,fromHistory){
@@ -500,6 +502,8 @@ function showPage(id,fromHistory){
     'ai-coach': renderAICoach,
     'admin-hub': renderAdminHub,
     leaders: renderLeaders,
+    ministries: renderMinistries,
+    reports: renderReports,
     settings: renderSettings,
   };
   const container=document.getElementById('page-container');

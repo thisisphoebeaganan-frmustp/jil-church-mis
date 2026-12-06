@@ -253,11 +253,12 @@ function renderPeopleTable(church){
     <td>${esc(p.leader||'')}</td>
     <td>${esc(p.mobile||'')}</td>
     <td>${esc(p.lifegroup_name||'')}</td>
-    <td>${esc(p.status||'')}<div>${standingBadge(standingOf(p))}</div></td></tr>`).join('');
+    <td>${esc(p.status||'')}<div>${standingBadge(standingOf(p))}</div></td>
+    <td>${esc(p.ministry||'')}</td><td>${esc(p.membership_level||'')}</td></tr>`).join('');
   document.getElementById('pp-table').innerHTML=`<p class="text-xs text-muted" style="margin-bottom:6px">${list.length} ${peopleView.delisted?'delisted':'listed'} · tap a row to edit · swipe sideways for more columns</p>
     <div class="table-wrap card" style="padding:0"><table class="data-table people-table">
-    <thead><tr>${['Surname','Name','Gender','Birthday','Age','Category','Life Group Leader','Mobile Number','Life Group Name','Status'].map(h=>`<th>${h}</th>`).join('')}</tr></thead>
-    <tbody>${rows||'<tr><td colspan="10">No one to show.</td></tr>'}</tbody></table></div>`;
+    <thead><tr>${['Surname','Name','Gender','Birthday','Age','Category','Life Group Leader','Mobile Number','Life Group Name','Status','Ministry','Membership Level'].map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows||'<tr><td colspan="12">No one to show.</td></tr>'}</tbody></table></div>`;
 }
 
 function openPersonModal(church,id){
@@ -271,6 +272,8 @@ function openPersonModal(church,id){
     ${select('category','Category (used only when birthday is blank; otherwise set by age)',People.CATEGORIES,People.category(p))}
     ${text('leader','Life Group Leader')}${text('mobile','Mobile Number','tel')}${text('lifegroup_name','Life Group Name')}
     ${select('status','Status *',People.STATUSES,p.status)}
+    <div class="form-grid-2"><div class="form-row"><label>Ministry (Church Development Network)</label><select id="pp-ministry"><option value="">None</option>${Report.NETWORKS.map(n=>`<optgroup label="${n.name}">${n.list.map(([l])=>`<option ${l===p.ministry?'selected':''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    <div class="form-row"><label>Membership Level</label><select id="pp-membership_level"><option value="">—</option>${Report.LEVELS.map(l=>`<option ${l===p.membership_level?'selected':''}>${l}</option>`).join('')}</select></div></div>
     <button class="btn btn-primary btn-block" onclick="savePerson('${church}','${id||''}')">Save</button>
     ${id?`<button class="btn ${p.delisted_at?'btn-outline':'btn-danger'} btn-block mt-8" onclick="setDelisted('${id}',${!p.delisted_at})">${p.delisted_at?'Restore to the list':'Delist'}</button>`:''}
     <button class="btn btn-outline btn-block mt-8" onclick="closeModal()">Cancel</button>`);
@@ -280,7 +283,10 @@ async function savePerson(church,id){
   const val=f=>document.getElementById('pp-'+f).value.trim()||null;
   const old=people.find(x=>x.id===id);
   const row={church};
-  ['surname','name','gender','birthday','category','leader','mobile','lifegroup_name','status'].forEach(f=>row[f]=val(f));
+  ['surname','name','gender','birthday','category','leader','mobile','lifegroup_name','status','ministry','membership_level'].forEach(f=>row[f]=val(f));
+  if(row.ministry&&!row.membership_level){toast('Choose a Membership Level for the ministry');return;}
+  if(!row.ministry) row.membership_level=null;
+  if(!people.length||!('ministry' in people[0])){delete row.ministry;delete row.membership_level;} // database not updated yet
   if(!row.surname||!row.name||!row.status){toast('Surname, name and status are required');return;}
   row.category=People.category(row);
   if(!row.category){toast('Add a birthday and gender, or choose a category');return;}
@@ -289,7 +295,7 @@ async function savePerson(church,id){
   const q=id?sb.from('people').update(row).eq('id',id):sb.from('people').insert(row);
   const {error}=await q.select().single();
   if(error){toast('Not saved: '+error.message);return;}
-  await loadPeople(); if(id) await syncLinkedMembers(id); closeModal(); renderChurch(church); toast('Saved ✓');
+  await loadPeople(); if(id) await syncLinkedMembers(id); closeModal(); afterPersonChange(church); toast('Saved ✓');
 }
 
 async function setDelisted(id,delist){
@@ -297,7 +303,7 @@ async function setDelisted(id,delist){
   if(delist&&!confirm(`Delist ${fullName(p)}? The record is kept and can be restored.`)) return;
   const {error}=await sb.from('people').update({delisted_at:delist?new Date().toISOString():null}).eq('id',id).select().single();
   if(error){toast('Not saved: '+error.message);return;}
-  await loadPeople(); closeModal(); renderChurch(p.church); toast(delist?'Delisted':'Restored ✓');
+  await loadPeople(); closeModal(); afterPersonChange(p.church); toast(delist?'Delisted':'Restored ✓');
 }
 
 // ── Add Life Group members from the church database ──
